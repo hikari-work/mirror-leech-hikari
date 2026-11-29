@@ -175,7 +175,7 @@ class DirectListener:
         """Download the batch a few files at a time, then on_download_complete.
 
         A Terabox dlink is throttled per file, not per session, so pulling one
-        file at a time tops out at the CDN's single-stream cap. Four at once
+        file at a time tops out at the CDN's single-stream cap. Ten at once
         multiplies the throughput without tripping the account's rate limit.
         """
         total = len(contents)
@@ -191,7 +191,7 @@ class DirectListener:
                 )
                 return
 
-        sem = Semaphore(4)
+        sem = Semaphore(10)
 
         async def run(content):
             async with sem:
