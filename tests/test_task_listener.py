@@ -136,7 +136,11 @@ def task_listener(monkeypatch):
         remove_non_included_files=_noop,
         sweep_unless_stopping=_noop,
     )
-    stub("bot.helper.util.status_utils", get_readable_file_size=lambda size: "1 B")
+    stub(
+        "bot.helper.util.status_utils",
+        get_readable_file_size=lambda size: "1 B",
+        get_readable_time=lambda seconds: "1m5s",
+    )
     stub(
         "bot.helper.util.task_manager",
         check_running_tasks=_noop,
@@ -183,6 +187,7 @@ async def test_failed_copy_record_save_still_delivers_summary(
     listener.stream_notices = []
     listener.tag = ""
     listener.mid = 42
+    listener.start_time = 0
     listener.seed = False
     listener.dir = ""
     listener.up_dir = ""
@@ -192,6 +197,7 @@ async def test_failed_copy_record_save_still_delivers_summary(
 
     assert len(sent) == 1
     assert "big task" in sent[0]
+    assert "<b>Duration:</b> 1m5s" in sent[0]
     assert task_listener.database.rm_active_task_calls == 1
     assert task_listener.database.rm_uploaded_files_calls == 1
     assert any("save copy record" in msg for msg in task_listener.LOGGER.errors)

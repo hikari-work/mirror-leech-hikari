@@ -61,6 +61,7 @@ class FakeTask:
         self.mid = 10032
         self.name = "Big.Buck.Bunny"
         self.size = 1000
+        self.start_time = 0.0
         self.tag = "@me"
         self.is_super_chat = False
         self.copy_units = []

@@ -52,7 +52,7 @@ from ..util.files_utils import (
     remove_non_included_files,
     sweep_unless_stopping,
 )
-from ..util.status_utils import get_readable_file_size
+from ..util.status_utils import get_readable_file_size, get_readable_time
 from ..util.task_manager import check_running_tasks, start_from_queued
 from ..util.update_watch import schedule_restart_if_idle
 
@@ -558,6 +558,8 @@ class TaskListener(TaskConfig):
             msg += f"\n<b>Total Files:</b> {folders}"
             if mime_type != 0:
                 msg += f"\n<b>Corrupted Files:</b> {mime_type}"
+            duration = get_readable_time(monotonic() - self.start_time) or "0s"
+            msg += f"\n<b>Duration:</b> {duration}"
             msg += f"\n<b>Task ID:</b> <code>{self.mid}</code>"
             for notice in self.stream_notices:
                 msg += f"\n{notice}"

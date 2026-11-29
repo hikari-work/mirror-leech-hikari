@@ -1,12 +1,14 @@
+from time import monotonic
+
 from ... import DOWNLOAD_DIR, user_data
 from ...core.config_manager import Config
+from ..telegram.message_utils import chat_of, message_text
 from . import (
     BatchTrackerMixin,
     MediaPipelineMixin,
     MultiLinkMixin,
     SettingsResolverMixin,
 )
-from ..telegram.message_utils import chat_of, message_text
 
 
 class TaskConfig(
@@ -51,6 +53,9 @@ class TaskConfig(
         # by ``StreamUploader`` and read back into the task's own message, so a
         # user who asked for a zip learns why they did not get one.
         self.stream_notices = []
+        # Clock for the "Duration" line of the completion message. A resumed
+        # task starts a new process, so its duration begins at the resume.
+        self.start_time = monotonic()
         self.dir = f"{DOWNLOAD_DIR}{self.mid}"
         self.up_dir = ""
         self.link = ""

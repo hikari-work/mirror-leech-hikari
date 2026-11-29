@@ -85,6 +85,7 @@ class FakeTask:
         self.mid = mid
         self.name = "album"
         self.size = 2048
+        self.start_time = 0.0
         self.tag = "someone"
         self.dir = f"{tl.DOWNLOAD_DIR}{mid}"
         self.up_dir = f"{self.dir}10000"
