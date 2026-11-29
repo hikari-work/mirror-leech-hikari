@@ -20,7 +20,7 @@ from typing import Any
 
 from pyrogram.types import CallbackQuery, Message
 
-from .. import user_data
+from .. import LOGGER, user_data
 from ..core.config_manager import Config
 from ..core.telegram_manager import TgClient
 from ..helper.storage.copy_presets import as_dump_target, presets_of
@@ -48,6 +48,20 @@ message says rather than leaving the buttons looking alive.
 
 PROGRESS_EDIT_INTERVAL = 5.0
 """Seconds between two progress edits of the prompt while a copy runs."""
+
+COPY_PACE = 1.0
+"""Seconds the replay leaves between two attempts.
+
+Telegram publishes no rate, so this is a pace under its radar rather than a
+limit; the pacer widens it further once telegram complains.
+"""
+
+MAX_REASONS = 3
+"""Distinct failure reasons shown per destination.
+
+A large batch can fail a thousand different ways, and one telegram message
+cannot hold them.
+"""
 
 pending: dict[tuple[int, int], dict[str, Any]] = {}
 """(chat id, prompt message id) -> what that prompt offers: the user whose
@@ -212,29 +226,35 @@ async def copy_choice(client: Any, query: CallbackQuery) -> None:
             show_alert=True,
         )
         return
-    await query.answer()
-    name, entries = entry["presets"][int(data[2])]
-    targets = {}
-    problems = []
-    for dest in entries:
-        chat_id, thread_id = as_dump_target(dest, user_id)
-        try:
-            # Every target is checked before the first copy leaves: telling
-            # the user one chat is unwritable after half the files went out
-            # is a state nothing can tidy up.
-            await verify_copy_target(dest, chat_id)
-        except ValueError as err:
-            problems.append(str(err))
-            continue
-        targets.setdefault((chat_id, thread_id), {"last_sent_msg": None})
-    if problems:
-        await edit_message(
-            query.message,
-            "No copy was sent:\n" + "\n".join(problems),
-        )
-        await auto_delete_message(query.message)
-        return
-    await _run_copy(message, entry["record"], name, targets, user_id)
+    # Claimed before the first await: validation probes every target, and two
+    # presses must not both get past the check above.
+    running.add(user_id)
+    try:
+        await query.answer()
+        name, entries = entry["presets"][int(data[2])]
+        targets = {}
+        problems = []
+        for dest in entries:
+            chat_id, thread_id = as_dump_target(dest, user_id)
+            try:
+                # Every target is checked before the first copy leaves: telling
+                # the user one chat is unwritable after half the files went out
+                # is a state nothing can tidy up.
+                await verify_copy_target(dest, chat_id)
+            except ValueError as err:
+                problems.append(str(err))
+                continue
+            targets.setdefault((chat_id, thread_id), {"last_sent_msg": None})
+        if problems:
+            await edit_message(
+                query.message,
+                "No copy was sent:\n" + "\n".join(problems),
+            )
+            await auto_delete_message(query.message)
+            return
+        await _run_copy(message, entry["record"], name, targets)
+    finally:
+        running.discard(user_id)
 
 
 async def _run_copy(
@@ -242,7 +262,6 @@ async def _run_copy(
     record: dict[str, Any],
     name: str,
     targets: dict[tuple[Any, Any], dict[str, Any]],
-    user_id: int,
 ) -> None:
     """Send every unit of *record* to every *targets* chat, then summarize.
 
@@ -252,25 +271,37 @@ async def _run_copy(
     """
     units = record["units"]
     failures = {}
-    pacer = FloodPacer(lambda: False)
+    done = 0
+
+    async def on_wait(seconds: float) -> None:
+        """Say a flood wait is happening; the replay continues by itself."""
+        try:
+            await edit_message(
+                prompt,
+                f"Telegram rate limit: waiting {seconds:.0f}s, then"
+                f" continuing automatically. {done}/{len(units)} done.",
+                block=False,
+            )
+        except Exception as err:
+            # The notice is a courtesy; the replay is the job.
+            LOGGER.error(f"Copy wait notice failed: {err}")
+
+    pacer = FloodPacer(lambda: False, min_pace=COPY_PACE, on_wait=on_wait)
     last_edit = 0.0
-    running.add(user_id)
-    try:
-        for index, unit in enumerate(units, start=1):
-            errors = await copy_unit(pacer, targets, unit, TgClient.bot)
-            for target, error in errors.items():
-                failures.setdefault(target, []).append(error)
-            now = monotonic()
-            if index < len(units) and now - last_edit >= PROGRESS_EDIT_INTERVAL:
-                last_edit = now
-                await edit_message(
-                    prompt,
-                    f"Copying <code>{escape(str(record['name']))}</code> to"
-                    f" {escape(name)}: {index}/{len(units)}",
-                    block=False,
-                )
-    finally:
-        running.discard(user_id)
+    for index, unit in enumerate(units, start=1):
+        errors = await copy_unit(pacer, targets, unit, TgClient.bot)
+        for target, error in errors.items():
+            failures.setdefault(target, []).append(error)
+        done = index
+        now = monotonic()
+        if index < len(units) and now - last_edit >= PROGRESS_EDIT_INTERVAL:
+            last_edit = now
+            await edit_message(
+                prompt,
+                f"Copying <code>{escape(str(record['name']))}</code> to"
+                f" {escape(name)}: {index}/{len(units)}",
+                block=False,
+            )
     head = (
         f"<b>Copied</b> <code>{escape(str(record['name']))}</code>"
         f" <b>to</b> {escape(name)}\n"
@@ -282,9 +313,12 @@ async def _run_copy(
         if not missed:
             lines.append(f"<code>{where}</code>: {len(units)}/{len(units)} sent")
             continue
-        reasons = "; ".join(dict.fromkeys(missed))
+        reasons = list(dict.fromkeys(missed))
+        shown = "; ".join(reason[:200] for reason in reasons[:MAX_REASONS])
+        if len(reasons) > MAX_REASONS:
+            shown += f"; +{len(reasons) - MAX_REASONS} more"
         lines.append(
             f"<code>{where}</code>: {len(units) - len(missed)}/{len(units)} sent"
-            f" -- {escape(reasons)}"
+            f" -- {escape(shown)}"
         )
     await edit_message(prompt, head + "\n".join(lines))

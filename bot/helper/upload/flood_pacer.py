@@ -12,7 +12,7 @@ flood limit ever had to reach for the listener.
 """
 
 from asyncio import sleep
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from logging import getLogger
 
 from pyrogram.errors import FloodPremiumWait, FloodWait
@@ -34,10 +34,19 @@ class FloodPacer:
     _MAX_PACE = 4.0
     _CALM_FILES = 5
 
-    def __init__(self, is_cancelled: Callable[[], bool]):
+    def __init__(
+        self,
+        is_cancelled: Callable[[], bool],
+        min_pace: float = 0.0,
+        on_wait: Callable[[float], Awaitable[None]] | None = None,
+    ) -> None:
         self._is_cancelled = is_cancelled
-        self._pace = 0.0
+        # /copy opts into a floor: a replay has no upload to hide the gap in,
+        # and telegram counts every message either way. The default stays 0.
+        self._min_pace = min_pace
+        self._pace = min_pace
         self._calm = 0
+        self._on_wait = on_wait
 
     def note_flood(self):
         """Telegram complained, so widen the gap we leave between files."""
@@ -58,7 +67,8 @@ class FloodPacer:
         self._calm += 1
         if self._calm >= self._CALM_FILES:
             self._calm = 0
-            self._pace = self._pace / 2 if self._pace > 0.5 else 0.0
+            decayed = self._pace / 2 if self._pace > 0.5 else 0.0
+            self._pace = max(self._min_pace, decayed)
 
     async def guard(self, func, *args, **kwargs):
         """Run a telegram call, waiting out any flood limit instead of failing.
@@ -79,6 +89,21 @@ class FloodPacer:
                 return await func(*args, **kwargs)
             except (FloodWait, FloodPremiumWait) as f:
                 name = getattr(func, "__name__", str(func))
-                LOGGER.warning(f"Rate limited on {name}: waiting {f.value}s. {f}")
+                wait = flood_seconds(f) * FLOOD_SLACK
                 self.note_flood()
-                await sleep(flood_seconds(f) * FLOOD_SLACK)
+                if self._min_pace:
+                    # A replay floors every retry at a second. A flood also
+                    # widens the gap, so sleep the widened gap rather than the
+                    # number telegram sent -- otherwise two floods in a row
+                    # retry at the same pace and earn a third. With no floor
+                    # (the uploader's default) the flood's number is the wait,
+                    # exactly as before.
+                    wait = max(wait, self._pace)
+                LOGGER.warning(f"Rate limited on {name}: waiting {wait}s. {f}")
+                if self._on_wait is not None:
+                    try:
+                        await self._on_wait(wait)
+                    except Exception as err:
+                        # A notice is courtesy; the replay is the job.
+                        LOGGER.error(f"Flood wait notice failed: {err}")
+                await sleep(wait)

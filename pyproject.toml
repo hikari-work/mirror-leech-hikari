@@ -92,7 +92,6 @@ max-complexity = 10
 "bot/core/startup.py"                                                     = ["C901", "E501", "I001"]
 "bot/core/torrent_manager.py"                                             = ["E722", "I001"]
 "bot/helper/util/bot_utils.py"                                       = ["C901", "E722", "I001", "S307"]
-"bot/helper/storage/db_handler.py"                                      = ["I001"]
 "bot/helper/util/files_utils.py"                                     = ["C901", "E722", "I001"]
 "bot/helper/util/help_messages.py"                                   = ["E501", "I001"]
 "bot/helper/util/media_utils.py"                                     = ["C901", "E501", "E722", "I001", "S307"]
