@@ -27,7 +27,6 @@ import pytest
 
 from bot.helper.storage import db_handler as dbm_module
 from bot.helper.storage.copy_records import (
-    MAX_RECORD_UNITS,
     MAX_TASK_RECORDS,
     group_unit,
     record,
@@ -381,19 +380,18 @@ def test_strike_removes_only_the_singles_an_album_carried():
     ]
 
 
-def test_units_past_the_cap_are_dropped_and_logged(caplog):
-    units = [
-        {"mode": "single", "chat": 1, "msg": n, "media": []}
-        for n in range(MAX_RECORD_UNITS)
-    ]
-    one_more = {"mode": "single", "chat": 1, "msg": 999999, "media": []}
+def test_the_record_keeps_every_unit_of_a_large_task() -> None:
+    """A 7,000-unit task must survive whole.
 
-    with caplog.at_level("WARNING"):
-        record(units, one_more)
+    The old per-task cap silently kept only the first thousand, so /copy
+    replayed a fifth of a large task with no sign that the tail was missing.
+    """
+    units = []
+    for n in range(7000):
+        record(units, {"mode": "single", "chat": 1, "msg": n, "media": []})
 
-    assert len(units) == MAX_RECORD_UNITS
-    assert one_more not in units
-    assert any("dropping" in line and "999999" in line for line in caplog.messages)
+    assert len(units) == 7000
+    assert units[-1]["msg"] == 6999
 
 
 # ── the uploader records while it sends ─────────────────────────────
@@ -628,6 +626,45 @@ async def test_a_multi_unit_record_is_written_in_one_statement_per_table():
         bot, -1001, 7, 2, 0, "video", "f3", None,
     )
     assert media_sql.count("%s") == len(media_params)
+
+
+async def test_more_than_8191_media_rows_are_split_across_statements() -> None:
+    """Postgres refuses a statement over 65,535 bind parameters.
+
+    A media row carries eight of them, so the real ceiling is 8,191 rows. One
+    statement per table worked until a task large enough to cross it.
+    """
+    units = [
+        {
+            "mode": "single",
+            "chat": -1001,
+            "msg": n,
+            "media": [
+                {"kind": "photo", "file_id": f"f{n}-{i}", "caption": ""}
+                for i in range(4)
+            ],
+        }
+        for n in range(2048)
+    ]
+    dbm, recorder = _db()
+    dbm._prune_copy_records = AsyncMock()
+
+    await dbm.save_copy_record(-1001, 7, 42, "big", units)
+
+    unit_writes = [w for w in recorder.writes if "INSERT INTO copy_units" in w[0]]
+    media_writes = [
+        w for w in recorder.writes if "INSERT INTO copy_unit_media" in w[0]
+    ]
+    # 2,048 unit rows at 1,000 a statement -> three; 8,192 media rows -> nine
+    assert len(unit_writes) == 3
+    assert len(media_writes) == 9
+    assert all(sql.count("%s") <= 1000 * 7 for sql, _ in unit_writes)
+    assert all(sql.count("%s") <= 1000 * 8 for sql, _ in media_writes)
+    # every row arrives, in record order, across the chunks
+    file_ids = [
+        params[i] for _, params in media_writes for i in range(6, len(params), 8)
+    ]
+    assert file_ids == [f"f{n}-{i}" for n in range(2048) for i in range(4)]
 
 
 async def test_a_record_with_no_units_writes_no_child_rows():

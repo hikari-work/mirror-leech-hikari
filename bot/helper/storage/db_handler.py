@@ -34,8 +34,6 @@ runs from memory plus ``user_sessions.json``.
 
 from __future__ import annotations
 
-from aiofiles import open as aiopen
-from aiofiles.os import path as aiopath
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -43,6 +41,8 @@ from importlib import import_module
 from time import time
 from typing import Any, cast
 
+from aiofiles import open as aiopen
+from aiofiles.os import path as aiopath
 from psycopg import AsyncConnection
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
@@ -258,6 +258,10 @@ _MEDIA_INSERT = """
         (bot_id, cid, mid, seq, idx, kind, file_id, caption)
     VALUES {values}
 """
+
+_COPY_ROW_CHUNK = 1000
+"""Rows per INSERT. Postgres refuses over 65,535 bind parameters and a media
+row carries eight, so one statement could not carry a large batch at all."""
 
 _RSS_UPSERT = """
     INSERT INTO rss (bot_id, user_id, data)
@@ -1149,15 +1153,17 @@ class DbManager:
                 for seq, unit in enumerate(units)
                 for idx, entry in enumerate(unit.get("media") or [])
             ]
-            if unit_rows:
+            for start in range(0, len(unit_rows), _COPY_ROW_CHUNK):
+                chunk = unit_rows[start : start + _COPY_ROW_CHUNK]
                 await self._execute(
-                    _UNIT_INSERT.format(values=_values_clause(len(unit_rows), 7)),
-                    [value for row in unit_rows for value in row],
+                    _UNIT_INSERT.format(values=_values_clause(len(chunk), 7)),
+                    [value for row in chunk for value in row],
                 )
-            if media_rows:
+            for start in range(0, len(media_rows), _COPY_ROW_CHUNK):
+                chunk = media_rows[start : start + _COPY_ROW_CHUNK]
                 await self._execute(
-                    _MEDIA_INSERT.format(values=_values_clause(len(media_rows), 8)),
-                    [value for row in media_rows for value in row],
+                    _MEDIA_INSERT.format(values=_values_clause(len(chunk), 8)),
+                    [value for row in chunk for value in row],
                 )
             await self._prune_copy_records(user_id)
 

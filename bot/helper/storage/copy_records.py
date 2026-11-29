@@ -31,11 +31,6 @@ if TYPE_CHECKING:
 
 LOGGER = getLogger(__name__)
 
-MAX_RECORD_UNITS = 1000
-"""Units one task may record. Mongo caps a document at 16 MB and a unit is
-about 200 bytes, so a thousand leaves an order of magnitude of headroom while
-bounding what one pathological task can pile up."""
-
 MAX_TASK_RECORDS = 200
 """Finished tasks remembered per user. Older ones stop being copyable."""
 
@@ -46,6 +41,8 @@ async def fan_out(
     copy: Any,
     from_chat_id: int,
     message_id: int,
+    *,
+    guarded: bool = True,
 ) -> None:
     """Copy one album, or one message, to every *targets* chat.
 
@@ -55,17 +52,24 @@ async def fan_out(
 
     One unreachable dump chat is not the others' problem, so a failure --
     including a send that never reached telegram -- moves on to the next.
+
+    ``guarded=False`` is for a callable that already paces and guards each of
+    its own stages, as ``copy_unit`` does: guarding it here as well would
+    restart the whole stage chain -- the duplicate send the pacer exists to
+    avoid.
     """
     for (ch, thread_id), ch_data in list(targets.items()):
         try:
-            res = await pacer.guard(
-                copy,
-                chat_id=ch,
-                from_chat_id=from_chat_id,
-                message_id=message_id,
-                disable_notification=True,
-                message_thread_id=thread_id,
-                reply_to_message_id=ch_data["last_sent_msg"],
+            kwargs = {
+                "chat_id": ch,
+                "from_chat_id": from_chat_id,
+                "message_id": message_id,
+                "disable_notification": True,
+                "message_thread_id": thread_id,
+                "reply_to_message_id": ch_data["last_sent_msg"],
+            }
+            res = await (
+                pacer.guard(copy, **kwargs) if guarded else copy(**kwargs)
             )
             if res is None:
                 continue
@@ -128,19 +132,14 @@ def strike(units: list[dict[str, Any]], carried: set[tuple[int, int]]) -> None:
 
 
 def record(units: list[dict[str, Any]], unit: dict[str, Any] | None) -> None:
-    """Append one unit, dropping -- loudly -- past the per-task cap.
+    """Append one unit, if there is one.
 
-    A silent cut would read as "everything was recorded" when /copy replays
-    the task later and finds the tail missing.
+    A task has no cap of its own: the old thousand-unit limit silently left
+    the tail of a large batch unrecorded, and /copy then replayed a fifth of
+    it. What still bounds the store is ``MAX_TASK_RECORDS``, the number of
+    finished tasks kept per user.
     """
     if unit is None:
-        return
-    if len(units) >= MAX_RECORD_UNITS:
-        LOGGER.warning(
-            f"Copy record is full at {MAX_RECORD_UNITS} units; dropping the"
-            f" {unit['mode']} unit of chat {unit['chat']} message {unit['msg']}."
-            " /copy of this task will be incomplete."
-        )
         return
     units.append(unit)
 
@@ -154,15 +153,20 @@ async def copy_unit(
     """Send one recorded *unit* to every *targets* chat.
 
     Returns one error string per chat the unit did not reach, keyed like
-    *targets*; a chat missing from the answer got the unit. ``fan_out`` paces
-    the send, chains the replies and keeps one chat's failure from stopping
-    the others; the callable handed to it adds the two things /copy needs on
-    top -- the ``file_id`` fallback for a message telegram no longer has, and
-    a note of which chat ended up with nothing.
+    *targets*; a chat missing from the answer got the unit. ``fan_out`` chains
+    the replies and keeps one chat's failure from stopping the others; the
+    callable handed to it does the pacing and adds the two things /copy needs
+    on top -- the ``file_id`` fallback for a message telegram no longer has,
+    and a note of which chat ended up with nothing.
 
     *client* is a parameter for the same reason ``copy`` is one for
     ``fan_out``: keeping this module free of bot imports is what lets the
     stub-based tests load it from the real path.
+
+    Each stage -- the coordinates, then the ``file_id`` fallback -- is paced
+    and guarded on its own, once per target. A flood on the fallback therefore
+    retries only the fallback, and never re-sends what the primary already
+    delivered.
     """
     errors: dict[tuple[Any, Any], str] = {}
 
@@ -175,19 +179,28 @@ async def copy_unit(
         chat_id = kwargs["chat_id"]
         key = (chat_id, kwargs["message_thread_id"])
         try:
-            return await _from_coordinates(client, unit, kwargs)
+            await pacer.pace()
+            return await pacer.guard(_from_coordinates, client, unit, kwargs)
         except (FloodWait, FloodPremiumWait):
             raise
+        except (TimeoutError, OSError) as e:
+            # The send may have reached telegram before the connection did
+            # not answer: retrying or falling back would duplicate it.
+            errors[key] = str(e)
+            return None
         except Exception as e:
             try:
-                return await _from_file_ids(client, unit, kwargs)
+                await pacer.pace()
+                return await pacer.guard(_from_file_ids, client, unit, kwargs)
             except (FloodWait, FloodPremiumWait):
                 raise
             except Exception as fallback:
                 errors[key] = f"{e} / {fallback}"
                 return None
 
-    await fan_out(pacer, targets, copy, unit["chat"], unit["msg"])
+    await fan_out(
+        pacer, targets, copy, unit["chat"], unit["msg"], guarded=False
+    )
     return errors
 
 

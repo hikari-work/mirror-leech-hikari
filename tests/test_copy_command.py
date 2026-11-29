@@ -11,15 +11,19 @@ invariant that one destination's failure never stops another's.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from pyrogram.errors import FloodWait
+from pyrogram.errors import FloodPremiumWait, FloodWait
 
+import bot.helper.upload.flood_pacer as _real_pacer
 from bot.helper.storage.copy_records import copy_unit
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -33,14 +37,37 @@ CHAT = -100555
 class _Pacer:
     """The stand-in FloodPacer: no pacing, one retry for a flood."""
 
-    def __init__(self, is_cancelled=None):
+    def __init__(
+        self,
+        is_cancelled: Callable[[], bool] | None = None,
+        min_pace: float = 0.0,
+        on_wait: Callable[[float], Awaitable[None]] | None = None,
+    ) -> None:
         self._is_cancelled = is_cancelled or (lambda: False)
+        self.min_pace = min_pace
+        self.on_wait = on_wait
 
-    async def guard(self, func, *args, **kwargs):
+    async def pace(self) -> None:
+        pass
+
+    async def guard(self, func: Any, *args: Any, **kwargs: Any) -> Any:
         try:
             return await func(*args, **kwargs)
-        except FloodWait:
+        except (FloodWait, FloodPremiumWait):
+            if self.on_wait is not None:
+                await self.on_wait(1.0)
             return await func(*args, **kwargs)
+
+
+class _RecordingPacer(_Pacer):
+    """Counts the paced attempts, so double pacing shows up as a number."""
+
+    def __init__(self, is_cancelled: Callable[[], bool] | None = None) -> None:
+        super().__init__(is_cancelled)
+        self.paces = 0
+
+    async def pace(self) -> None:
+        self.paces += 1
 
 
 @pytest.fixture
@@ -604,3 +631,282 @@ async def test_a_flood_wait_is_retried_not_fallen_back_from():
     assert errors == {}
     assert len(calls) == 2
     client.send_document.assert_not_awaited()
+
+
+@pytest.mark.parametrize("error", [TimeoutError, OSError])
+async def test_an_ambiguous_send_failure_is_reported_not_retried(
+    error: type[OSError],
+) -> None:
+    """The send may have landed before the answer did not.
+
+    Falling back or resending would deliver the same file twice, so the unit
+    is reported as failed and the next destination carries on.
+    """
+    client = _client()
+    client.copy_message.side_effect = error("connection dropped")
+
+    errors = await copy_unit(_Pacer(), _targets(DEST), SINGLE, client)
+
+    assert "connection dropped" in errors[(DEST, None)]
+    client.send_document.assert_not_awaited()
+    client.copy_message.assert_awaited_once()
+
+
+async def test_each_api_attempt_is_paced_itself() -> None:
+    """Pacing lives inside the closure, per attempt and per target.
+
+    Pacing the whole fan-out once would leave a burst of every target inside
+    it, and guarding the closure from outside would replay a stage that had
+    already succeeded.
+    """
+    client = _client()
+    pacer = _RecordingPacer()
+
+    async def _copy(**kwargs: Any) -> Any:
+        if kwargs["chat_id"] == DEST:
+            raise Exception("MESSAGE_ID_INVALID")
+        return SimpleNamespace(id=900)
+
+    client.copy_message.side_effect = _copy
+
+    errors = await copy_unit(pacer, _targets(DEST, OTHER), SINGLE, client)
+
+    assert errors == {}
+    # primary for both targets, then the fallback for the one that failed
+    assert pacer.paces == 3
+    client.send_document.assert_awaited_once()
+
+
+# ── the command under a failure ─────────────────────────────────────
+
+
+async def test_the_claim_is_held_for_the_whole_copy(
+    copy_mod: tuple[ModuleType, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The claim must not be released between validation and the first send."""
+    module, stubs = copy_mod
+    stubs.database.find_copy_records.return_value = [_record()]
+    stubs.user_data[USER] = {"COPY_PRESETS": {"anime": [str(DEST)]}}
+    await module.copy_task(None, _message("/copy 123"))
+    prompt = _prompt(stubs)
+
+    async def _run(
+        prompt: Any, record: dict[str, Any], name: str, targets: Any
+    ) -> None:
+        assert module.running == {USER}
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(module, "_run_copy", _run)
+    with pytest.raises(RuntimeError):
+        await module.copy_choice(None, _query(f"copyt {USER} 0", prompt_id=prompt.id))
+
+    assert module.running == set(), "the claim is released on the way out"
+
+
+async def test_two_prompts_of_one_user_cannot_both_start_a_copy(
+    copy_mod: tuple[ModuleType, SimpleNamespace],
+) -> None:
+    """Two presses arriving together: the second must see the first's claim."""
+    module, stubs = copy_mod
+    stubs.database.find_copy_records.return_value = [_record()]
+    stubs.user_data[USER] = {"COPY_PRESETS": {"anime": [str(DEST)]}}
+
+    _prompt(stubs, id_=77)
+    await module.copy_task(None, _message("/copy 123"))
+    _prompt(stubs, id_=78)
+    await module.copy_task(None, _message("/copy 123"))
+    assert set(module.pending) == {(CHAT, 77), (CHAT, 78)}
+
+    async def _slow_verify(entry: Any, chat_id: int) -> None:
+        # An await between the check and the send is the whole race: the claim
+        # must already be held when validation suspends.
+        assert module.running == {USER}
+        await asyncio.sleep(0)
+
+    module.verify_copy_target.side_effect = _slow_verify
+
+    first = _query(f"copyt {USER} 0", prompt_id=77)
+    second = _query(f"copyt {USER} 0", prompt_id=78)
+    await asyncio.gather(
+        module.copy_choice(None, first),
+        module.copy_choice(None, second),
+    )
+
+    assert stubs.bot.copy_message.await_count == 1
+    refusals = [
+        call.args[0]
+        for query in (first, second)
+        for call in query.answer.await_args_list
+        if call.args and "already have a copy running" in str(call.args[0])
+    ]
+    assert len(refusals) == 1
+    assert module.running == set()
+
+
+async def test_a_big_batch_reports_a_bounded_summary(
+    copy_mod: tuple[ModuleType, SimpleNamespace],
+) -> None:
+    """A thousand distinct errors cannot fit in one telegram message."""
+    module, stubs = copy_mod
+    units = [
+        {"mode": "single", "chat": CHAT, "msg": 500 + n, "media": [
+            {"kind": "document", "file_id": f"f{n}", "caption": ""}
+        ]}
+        for n in range(10)
+    ]
+    stubs.database.find_copy_records.return_value = [_record(units=units)]
+    stubs.user_data[USER] = {"COPY_PRESETS": {"anime": [str(DEST)]}}
+
+    async def _copy(**kwargs: Any) -> Any:
+        raise Exception(f"primary{kwargs['message_id']}")
+
+    async def _send(**kwargs: Any) -> Any:
+        raise Exception(f"fallback{kwargs['document']}")
+
+    stubs.bot.copy_message.side_effect = _copy
+    stubs.bot.send_document.side_effect = _send
+
+    await module.copy_task(None, _message("/copy 123"))
+    prompt = _prompt(stubs)
+    await module.copy_choice(None, _query(f"copyt {USER} 0", prompt_id=prompt.id))
+
+    summary = _shown(stubs.edit_message)[-1]
+    assert "0/10 sent" in summary
+    assert "+7 more" in summary
+    assert len(summary) < 1000
+
+
+# ── a whole large replay, on the real pacer ──────────────────────────
+
+
+async def test_a_large_replay_sends_every_unit_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """7,000 units, two destinations, both flood classes, one fallback.
+
+    The pacer here is the shipped one with its clock faked, so the floor and
+    the flood wait are the production code. What must hold: every unit reaches
+    every destination once, in record order, and a flood only replays the
+    attempt it interrupted -- never a stage that had already succeeded.
+    """
+    slept = []
+    monkeypatch.setattr(_real_pacer, "sleep", AsyncMock(side_effect=slept.append))
+
+    units = [
+        {"mode": "single", "chat": 1, "msg": 1000 + n, "media": [
+            {"kind": "document", "file_id": f"f{n}", "caption": ""}
+        ]}
+        for n in range(7000)
+    ]
+
+    client = _client()
+    sent = []
+    floods = []
+
+    async def _copy(**kwargs: Any) -> Any:
+        key = (kwargs["chat_id"], kwargs["message_id"])
+        if key == (DEST, 1001) and len(floods) == 0:
+            floods.append(FloodWait(1))
+            raise floods[-1]
+        if key == (OTHER, 1002) and len(floods) == 1:
+            floods.append(FloodPremiumWait(1))
+            raise floods[-1]
+        if key == (DEST, 1003):
+            raise Exception("MESSAGE_ID_INVALID")
+        sent.append(key)
+        return SimpleNamespace(id=900)
+
+    client.copy_message.side_effect = _copy
+    pacer = _real_pacer.FloodPacer(lambda: False, min_pace=1.0)
+    targets = _targets(DEST, OTHER)
+
+    for unit in units:
+        errors = await copy_unit(pacer, targets, unit, client)
+        assert errors == {}
+
+    assert len(floods) == 2, "both flood classes were exercised"
+    expected = [
+        (chat, 1000 + n)
+        for n in range(7000)
+        for chat in (DEST, OTHER)
+        if (chat, 1000 + n) != (DEST, 1003)
+    ]
+    assert sent == expected, "every unit, in record order, once per destination"
+    assert len(sent) == len(set(sent)), "a flood never duplicated a send"
+    client.send_document.assert_awaited_once()
+    assert client.send_document.await_args.kwargs["document"] == "f3"
+    # One pace per attempt -- a primary per destination, plus one fallback --
+    # and every one of them at least a second. The two flood retries reuse the
+    # attempt they interrupted rather than adding a pace of their own, so the
+    # sleep total is exactly the paced attempts plus those two waits. Counted,
+    # not classified by value: a widened replay pace can equal a wait.
+    assert len(slept) == (7000 * 2 + 1) + 2
+    assert min(slept) >= 1.0, "no attempt below the replay floor"
+
+
+async def test_a_flood_on_the_fallback_replays_only_the_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flood on the file_id fallback must not restart the whole stage chain.
+
+    The primary already succeeded for the healthy target, and for this one it
+    had already been tried; guarding the closure from outside would send the
+    unit again once the wait cleared.
+    """
+    monkeypatch.setattr(_real_pacer, "sleep", AsyncMock())
+    client = _client()
+    primary_calls: list[int] = []
+    fallback_calls: list[int] = []
+
+    async def _copy(**kwargs: Any) -> Any:
+        primary_calls.append(kwargs["chat_id"])
+        if kwargs["chat_id"] == DEST:
+            raise Exception("MESSAGE_ID_INVALID")
+        return SimpleNamespace(id=900)
+
+    async def _send(**kwargs: Any) -> Any:
+        fallback_calls.append(kwargs["chat_id"])
+        if len(fallback_calls) < 3:
+            raise FloodWait(1)
+        return SimpleNamespace(id=903)
+
+    client.copy_message.side_effect = _copy
+    client.send_document.side_effect = _send
+    # The replay's own pace, so the floor and widening are the production ones.
+    pacer = _real_pacer.FloodPacer(lambda: False, min_pace=1.0)
+
+    errors = await copy_unit(pacer, _targets(OTHER, DEST), SINGLE, client)
+
+    assert errors == {}
+    # The healthy target was sent once, before the fallback ever flooded.
+    assert primary_calls == [OTHER, DEST]
+    # Only the fallback was replayed, twice, until it went through.
+    assert fallback_calls == [DEST, DEST, DEST]
+
+
+async def test_a_failure_reason_is_html_escaped(
+    copy_mod: tuple[ModuleType, SimpleNamespace],
+) -> None:
+    """An error carrying HTML must not break the summary's markup."""
+    module, stubs = copy_mod
+    stubs.database.find_copy_records.return_value = [_record()]
+    stubs.user_data[USER] = {"COPY_PRESETS": {"anime": [str(DEST)]}}
+
+    async def _copy(**kwargs: Any) -> Any:
+        raise Exception(f"primary <b>{kwargs['message_id']}</b> & gone")
+
+    async def _send(**kwargs: Any) -> Any:
+        raise Exception("fallback <i>expired</i> & lost")
+
+    stubs.bot.copy_message.side_effect = _copy
+    stubs.bot.send_document.side_effect = _send
+
+    await module.copy_task(None, _message("/copy 123"))
+    prompt = _prompt(stubs)
+    await module.copy_choice(None, _query(f"copyt {USER} 0", prompt_id=prompt.id))
+
+    summary = _shown(stubs.edit_message)[-1]
+    assert "&lt;b&gt;500&lt;/b&gt; &amp; gone" in summary
+    assert "&lt;i&gt;expired&lt;/i&gt; &amp; lost" in summary
+    assert "<b>500</b>" not in summary

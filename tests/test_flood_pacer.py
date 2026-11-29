@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import importlib
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -75,13 +77,18 @@ def pacer_module(monkeypatch):
     sys.modules.pop("bot.helper.telegram.flood", None)
 
 
-def _pacer(pacer_module, monkeypatch, is_cancelled=lambda: False):
+def _pacer(
+    pacer_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    is_cancelled: Callable[[], bool] = lambda: False,
+    **kwargs: Any,
+) -> tuple[Any, list[float]]:
     """A pacer whose sleeps are recorded instead of waited out."""
     slept = []
     monkeypatch.setattr(
         pacer_module, "sleep", AsyncMock(side_effect=lambda d: slept.append(d))
     )
-    return pacer_module.FloodPacer(is_cancelled), slept
+    return pacer_module.FloodPacer(is_cancelled, **kwargs), slept
 
 
 # --- the gap between files -------------------------------------------------
@@ -132,6 +139,39 @@ async def test_the_gap_decays_once_the_floods_stop(pacer_module, monkeypatch):
 
     await pacer.pace()
     assert len(slept) == pacer._CALM_FILES, "gap should be gone, not slept again"
+
+
+# --- the replay floor ------------------------------------------------------
+#
+# /copy opts into a minimum gap. The uploader's default is still nothing, so
+# these are pinned as additions, not a change to the tests above.
+
+
+@pytest.mark.asyncio
+async def test_a_replay_pacer_always_leaves_a_second_between_attempts(
+    pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pacer, slept = _pacer(pacer_module, monkeypatch, min_pace=1.0)
+
+    for _ in range(3):
+        await pacer.pace()
+
+    assert slept == [1.0, 1.0, 1.0]
+
+
+@pytest.mark.asyncio
+async def test_a_replay_pacer_widens_after_a_flood_then_settles_at_its_floor(
+    pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pacer, slept = _pacer(pacer_module, monkeypatch, min_pace=1.0)
+
+    pacer.note_flood()
+    assert pacer._pace == 2.0
+    for _ in range(pacer._CALM_FILES):
+        await pacer.pace()
+
+    assert pacer._pace == 1.0, "decay stops at the floor, it never reaches zero"
+    assert slept[:1] == [2.0]
 
 
 # --- waiting out a flood limit ---------------------------------------------
@@ -219,6 +259,95 @@ async def test_a_cancel_during_the_wait_ends_the_retry_loop(pacer_module, monkey
 
     assert await pacer.guard(flaky) is None
     assert len(attempts) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_wait_is_announced_before_it_is_slept(
+    pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    announced = []
+
+    async def on_wait(seconds: float) -> None:
+        announced.append(seconds)
+
+    pacer, slept = _pacer(pacer_module, monkeypatch, on_wait=on_wait)
+    attempts = []
+
+    async def flaky() -> str:
+        attempts.append(1)
+        if len(attempts) == 1:
+            flood = pacer_module.FloodWait()
+            flood.value = 2
+            raise flood
+        return "ok"
+
+    assert await pacer.guard(flaky) == "ok"
+    assert announced == [2 * pacer_module.FLOOD_SLACK]
+    assert announced == slept
+
+
+@pytest.mark.asyncio
+async def test_a_failing_wait_notice_does_not_stop_the_retry(
+    pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def on_wait(_seconds: float) -> None:
+        raise RuntimeError("edit failed")
+
+    pacer, _ = _pacer(pacer_module, monkeypatch, on_wait=on_wait)
+    attempts = []
+
+    async def flaky() -> str:
+        attempts.append(1)
+        if len(attempts) == 1:
+            flood = pacer_module.FloodWait()
+            flood.value = 1
+            raise flood
+        return "ok"
+
+    assert await pacer.guard(flaky) == "ok"
+    assert len(attempts) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_wait_never_drops_below_the_replay_floor(
+    pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pacer, slept = _pacer(pacer_module, monkeypatch, min_pace=1.0)
+    attempts = []
+
+    async def flaky() -> str:
+        attempts.append(1)
+        if len(attempts) == 1:
+            # ``flood_seconds`` reads a non-int value as zero, so the floor is
+            # the only thing keeping the retry from firing immediately.
+            flood = pacer_module.FloodWait()
+            flood.value = "soon"
+            raise flood
+        return "ok"
+
+    assert await pacer.guard(flaky) == "ok"
+    # note_flood widens the floor to 2.0 before the retry sleep, and the retry
+    # waits that widened gap rather than the zero the flood carried.
+    assert slept == [2.0]
+
+
+@pytest.mark.asyncio
+async def test_a_replay_retry_waits_the_widened_pace(
+    pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pacer, slept = _pacer(pacer_module, monkeypatch, min_pace=1.0)
+    attempts = []
+
+    async def flaky() -> str:
+        attempts.append(1)
+        if len(attempts) == 1:
+            flood = pacer_module.FloodWait()
+            flood.value = 1  # 1.3s with the slack
+            raise flood
+        return "ok"
+
+    assert await pacer.guard(flaky) == "ok"
+    assert slept == [2.0], "the widened replay pace, not the flood's 1.3s"
 
 
 @pytest.mark.asyncio
