@@ -513,16 +513,22 @@ class TaskListener(TaskConfig):
 
         # The record is what a later /copy replays; without it the only way
         # to put this task's files anywhere else is to download them again.
+        # A failed save must not take the summary with it: an 8,609-file task
+        # died here when its INSERTs exceeded PostgreSQL's 65,535 bind
+        # parameter cap, leaving the task at 100% with no report at all.
         if Config.DATABASE_URL and self.copy_units:
-            # Chat.id is optional only for the partial updates pyrogram builds;
-            # a command message the bot is handling came from a real chat.
-            await database.save_copy_record(
-                chat_of(self.message).id,  # pyrefly: ignore[bad-argument-type]
-                self.mid,
-                self.user_id,
-                self.name,
-                self.copy_units,
-            )
+            try:
+                # Chat.id is optional only for the partial updates pyrogram builds;
+                # a command message the bot is handling came from a real chat.
+                await database.save_copy_record(
+                    chat_of(self.message).id,  # pyrefly: ignore[bad-argument-type]
+                    self.mid,
+                    self.user_id,
+                    self.name,
+                    self.copy_units,
+                )
+            except Exception as e:
+                LOGGER.error(f"Could not save copy record for {self.name}: {e}")
 
         LOGGER.info(f"Task Done: {self.name}")
 
