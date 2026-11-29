@@ -30,14 +30,15 @@ Verified against the gateway source in ``/home/stefani/api-gate``
   restore may take 90 s, so this client allows 180 s of read silence.
 * The share route is Redis-cached for 1 h (detail class); ``nocache=1`` skips
   it, which is what the stale-result retry uses.
-* Invalidation is **global**, not per share or per user. Every download call
-  purges the one gateway PikPak account's ``api-downloads`` folder (or the whole
-  drive when ``PIKPAK_PURGE_ALL=1``) before restoring the next file. One result
-  is valid only until the next download call anywhere against that account.
-  The bot serialises every download behind one process-wide lock; the gateway
-  has no lock itself, so a second bot process or any other client sharing the
-  account can still purge a result under us. That is reported, not worked
-  around: the correct fix is a lock on the gateway side.
+* Restores used to purge the one gateway PikPak account's ``api-downloads``
+  folder on every download call, so a result was valid only until the next
+  call. Since api-gate 914e4cd the gateway stopped purging per download call:
+  a fresh copy is armed with a 12h cleanup timer and a copy already in the
+  drive is reused. The bot limits itself to four concurrent gateway calls
+  (``pikpak_download.PIKPAK_DOWNLOAD_SEM``), which keeps concurrent restores
+  from piling up on that one account. The gateway has no lock of its own, so
+  another bot process or any other client sharing the account still acts
+  unaccounted for.
 """
 
 from __future__ import annotations

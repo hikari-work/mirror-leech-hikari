@@ -1,4 +1,4 @@
-"""PikPak gateway client and sequential downloader, gateway mocked with httpx."""
+"""PikPak gateway client and bounded-concurrency downloader, gateway mocked."""
 
 from __future__ import annotations
 
@@ -26,9 +26,11 @@ API = "https://api.piyann.my.id"
 
 
 @pytest.fixture(autouse=True)
-def fresh_lock(monkeypatch):
-    """One module lock per test loop: production runs one loop, pytest does not."""
-    monkeypatch.setattr(pikpak_download, "PIKPAK_DOWNLOAD_LOCK", asyncio.Lock())
+def fresh_sem(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One module semaphore per test loop: production runs one loop, pytest does not."""
+    monkeypatch.setattr(
+        pikpak_download, "PIKPAK_DOWNLOAD_SEM", asyncio.Semaphore(4)
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -271,7 +273,7 @@ def test_sanitize_removes_paths_controls_and_caps_length():
 
 
 # ---------------------------------------------------------------------------
-# Sequential downloader: one lock, one stale retry
+# Bounded-concurrency downloader: one semaphore, one stale retry
 # ---------------------------------------------------------------------------
 
 
@@ -419,11 +421,8 @@ async def test_aria2_is_preferred_for_a_resolved_cdn_link(tmp_path, monkeypatch)
     assert (tmp_path / "V1.bin").read_bytes() == b"data"
 
 
-async def test_two_tasks_never_overlap_a_download_call(tmp_path):
-    files = [
-        PikPakEntry("V1", "one.bin", 4, False),
-        PikPakEntry("V2", "two.bin", 4, False),
-    ]
+async def test_semaphore_bounds_concurrent_download_calls(tmp_path: Path) -> None:
+    files = [PikPakEntry(f"V{i}", f"f{i}.bin", 4, False) for i in range(3)]
     tracker = _Tracker()
     first = _helper(_FakeClient(tracker, files), files)
     second = _helper(_FakeClient(tracker, files), files)
@@ -435,9 +434,97 @@ async def test_two_tasks_never_overlap_a_download_call(tmp_path):
         second._download_files(SHARE, files, str(tmp_path / "b")),
     )
 
-    assert tracker.peak == 1
-    assert (tmp_path / "a" / "V1.bin").read_bytes() == b"data"
-    assert (tmp_path / "b" / "V2.bin").read_bytes() == b"data"
+    assert 2 <= tracker.peak <= 4
+    assert (tmp_path / "a" / "V0.bin").read_bytes() == b"data"
+    assert (tmp_path / "b" / "V0.bin").read_bytes() == b"data"
+
+
+async def test_concurrent_files_with_the_same_name_stay_distinct(
+    tmp_path: Path,
+) -> None:
+    files = [
+        PikPakEntry("V1", "a.bin", 4, False),
+        PikPakEntry("V2", "b.bin", 4, False),
+    ]
+    client = _FakeClient(_Tracker(), files)
+    original = client.download
+
+    async def same_name(url: str, file_id: str) -> PikPakDownload:
+        info = await original(url, file_id)
+        return PikPakDownload(
+            url=info.url,
+            file_id=info.file_id,
+            filename="same.bin",
+            size=info.size,
+            expires_at=info.expires_at,
+        )
+
+    client.download = same_name
+    helper = _helper(client, files)
+    taken: set[str] = set()
+
+    results = await asyncio.gather(
+        helper._fetch_file(SHARE, files[0], str(tmp_path), taken, None),
+        helper._fetch_file(SHARE, files[1], str(tmp_path), taken, None),
+    )
+
+    names = {name for name, _ in results}
+    assert names == {"same.bin", "same (2).bin"}
+    assert helper._processed == 8
+
+
+async def test_aria2_failure_does_not_inflate_the_byte_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """aria2 reports partly done, then fails; httpx refetches, so only 4 count."""
+    from bot.core.torrent_manager import TorrentManager
+
+    async def no_sleep(seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(pikpak_download, "sleep", no_sleep)
+
+    class _FailingAria2:
+        def __init__(self) -> None:
+            self.polls = 0
+
+        async def addUri(
+            self, uris: list[str], options: dict[str, str], position: int = 0
+        ) -> str:
+            return "gid1"
+
+        async def tellStatus(self, gid: str) -> dict[str, str]:
+            self.polls += 1
+            if self.polls == 1:
+                return {
+                    "gid": gid,
+                    "status": "active",
+                    "completedLength": "2",
+                    "totalLength": "4",
+                    "errorMessage": "",
+                }
+            return {
+                "gid": gid,
+                "status": "error",
+                "completedLength": "2",
+                "totalLength": "4",
+                "errorMessage": "boom",
+            }
+
+        async def removeDownloadResult(self, gid: str) -> None:
+            return None
+
+        async def forceRemove(self, gid: str) -> None:
+            return None
+
+    monkeypatch.setattr(TorrentManager, "aria2", _FailingAria2())
+    files = [PikPakEntry("V1", "one.bin", 4, False)]
+    helper = _helper(_FakeClient(_Tracker(), files), files)
+
+    failures = await helper._download_files(SHARE, files, str(tmp_path))
+
+    assert failures == []
+    assert helper._processed == 4
 
 
 async def test_stale_result_re_lists_and_retries_once(tmp_path):

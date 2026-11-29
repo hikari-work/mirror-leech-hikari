@@ -1,19 +1,21 @@
-"""Sequential PikPak share downloader.
+"""PikPak share downloader.
 
-The gateway's ``/api/v1/pikpak/download`` purges the account's temp folder before
-every restore, so one result is valid only until the next call (the client module
-documents the exact scope: global to the gateway's PikPak account, not per share
-or per user). This module therefore:
+The gateway's ``/api/v1/pikpak/download`` no longer purges the account's temp
+folder per call (api-gate 914e4cd): a fresh restore is armed with a 12h cleanup
+timer and a copy already in the drive is reused, so several files can be
+restored and fetched at once. This module therefore:
 
-* holds ``PIKPAK_DOWNLOAD_LOCK`` across the whole "call the gateway, fetch the
-  CDN link (aria2 first, one httpx stream as fallback), hand it to the next
-  stage" sequence -- one file at a time, never ``gather`` over download calls;
+* allows up to four concurrent gateway calls (``PIKPAK_DOWNLOAD_SEM``) around
+  the "call the gateway, fetch the CDN link (aria2 first, one httpx stream as
+  fallback), hand it to the next stage" sequence -- enough to overlap the CDN
+  fetch without piling restores up on the one shared account;
 * re-lists the share once (``nocache=1``) and retries the single file when a
   result is reported stale/expired, then reports the failure;
 * names every local file from the gateway's response ``filename`` (sanitised),
   never from the share listing's display name;
-* counts progress in bytes for the task status line; per-file notices are
-  log-only, like the other engines, so a 30-file share sends no chat spam.
+* counts progress in bytes for the task status line, each file in its own
+  counter so concurrent files do not stomp one shared number; per-file notices
+  are log-only, like the other engines, so a 30-file share sends no chat spam.
 
 Per-job state is the task itself: the original share link lives in
 ``listener.link["pikpak"]`` and the listing's file ids are held by this helper
@@ -23,7 +25,8 @@ a restart re-lists the share on the next attempt.
 
 from __future__ import annotations
 
-from asyncio import Lock, sleep
+from asyncio import Semaphore, gather, sleep
+from collections.abc import Callable
 from os import path as ospath
 
 from aiofiles.os import makedirs, remove
@@ -40,17 +43,35 @@ from ..net.pikpak_client import (
 from ..util.resolve_gate import resolve_gate
 from .multi_video_download import MultiVideoDownloadHelper
 
-# One lock for every PikPak download in this process. The gateway purges its one
-# account's temp folder on each call, so a second call anywhere invalidates the
-# first result; a per-share lock would not. See the client module docstring for
-# the cross-process gap the gateway itself would have to close.
-PIKPAK_DOWNLOAD_LOCK = Lock()
+# The gateway no longer purges its temp folder per call (api-gate 914e4cd): a
+# fresh copy is armed with a 12h cleanup timer and an existing copy is reused,
+# so a few files may download at once. Four keeps concurrent restores from
+# piling up on the one shared account.
+PIKPAK_DOWNLOAD_SEM = Semaphore(4)
 
 _STALE_ATTEMPTS = 2
 
 
+class _ByteCounter:
+    """One file's bytes, so concurrent files never share a counter.
+
+    ``feed`` also keeps the task's in-flight total (``_current_downloaded``)
+    in step, which is what makes ``processed_bytes`` an aggregate.
+    """
+
+    __slots__ = ("n", "parent")
+
+    def __init__(self, parent: PikPakDownloadHelper) -> None:
+        self.n = 0
+        self.parent = parent
+
+    def feed(self, count: int) -> None:
+        self.n += count
+        self.parent._current_downloaded += count
+
+
 class PikPakDownloadHelper(MultiVideoDownloadHelper):
-    """Download one PikPak share strictly in sequence, then hand off."""
+    """Download one PikPak share a few files at a time, then hand off."""
 
     def __init__(
         self, listener, client: PikPakClient | None = None
@@ -65,11 +86,9 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
 
         return PikPakStatus(self._listener, self, self._gid)
 
-    def _count_bytes(self, count: int) -> None:
-        """Progress callback for one CDN chunk."""
-        self._current_downloaded += count
-
-    async def _download_cdn(self, info: PikPakDownload, dest: str) -> None:
+    async def _download_cdn(
+        self, info: PikPakDownload, dest: str, on_bytes: Callable[[int], None]
+    ) -> None:
         """Fill *dest* from the gateway's CDN link.
 
         aria2 is preferred because it is the same engine, options and retry
@@ -77,17 +96,18 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
         concurrent Range requests with HTTP 503, and one httpx stream is the
         slow fallback when aria2 is not running.
         """
-        if await self._download_via_aria2(info.url, dest):
+        if await self._download_via_aria2(info.url, dest, on_bytes):
             return
-        self._current_downloaded = 0
         await self._client.download_to(
             info.url,
             dest,
-            on_bytes=self._count_bytes,
+            on_bytes=on_bytes,
             is_cancelled=lambda: self._listener.is_cancelled,
         )
 
-    async def _download_via_aria2(self, url: str, dest: str) -> bool:
+    async def _download_via_aria2(
+        self, url: str, dest: str, on_bytes: Callable[[int], None]
+    ) -> bool:
         """Start one aria2 download and wait it out; False means "use httpx".
 
         The options mirror ``aria-nox.sh``: ten connections, ten-megabyte
@@ -116,32 +136,45 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
         except Exception as exc:
             LOGGER.info(f"PikPak: aria2 did not start ({exc!r}); httpx stream")
             return False
-        return await self._wait_for_aria2(gid, status, dest)
+        return await self._wait_for_aria2(gid, status, dest, on_bytes)
 
     async def _wait_for_aria2(
-        self, gid: str, status: dict, dest: str
+        self,
+        gid: str,
+        status: dict,
+        dest: str,
+        on_bytes: Callable[[int], None],
     ) -> bool:
         """Poll one aria2 download to completion; False means "use httpx"."""
         from ...core.torrent_manager import TorrentManager
 
+        # Delta reporting, from zero so a job that finished before the first
+        # poll still counts: each file has its own counter.
+        prev = 0
         while True:
             if self._listener.is_cancelled:
                 await TorrentManager.aria2_remove(status)
                 return True
             if error := status.get("errorMessage"):
                 LOGGER.warning(f"PikPak: aria2 failed for {dest}: {error}")
+                # The httpx fallback refetches the file: undo what was counted
+                # so the byte total is not inflated by the abandoned attempt.
+                on_bytes(-prev)
                 await _drop_aria2(status, dest)
                 return False
             if status.get("status") == "complete":
-                self._current_downloaded = _completed_length(status)
+                on_bytes(max(0, _completed_length(status) - prev))
                 await TorrentManager.aria2_remove(status)
                 return True
-            self._current_downloaded = _completed_length(status)
+            now = _completed_length(status)
+            on_bytes(max(0, now - prev))
+            prev = max(prev, now)
             await sleep(1)
             try:
                 status = await TorrentManager.aria2_status(gid)
             except Exception as exc:
                 LOGGER.warning(f"PikPak: aria2 status failed: {exc!r}")
+                on_bytes(-prev)
                 await _drop_aria2(status, dest)
                 return False
 
@@ -153,35 +186,36 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
         taken: set[str],
         stream,
     ) -> tuple[str | None, str | None]:
-        """Fetch one entry. The caller holds ``PIKPAK_DOWNLOAD_LOCK``.
+        """Fetch one entry. The caller holds ``PIKPAK_DOWNLOAD_SEM``.
 
         Returns ``(local_name, failure)``. A stale result is re-listed and tried
         exactly once; a second stale answer, or any other error, is a failure.
-        The CDN stream is fully written (and handed to *stream*) before this
-        returns, so the next gateway call cannot invalidate it.
         """
         current = entry
         for attempt in range(1, _STALE_ATTEMPTS + 1):
             dest: str | None = None
-            self._current_downloaded = 0
+            progress = _ByteCounter(self)
+
             try:
                 info = await self._client.download(share_url, current.id)
                 local_name = _unique_name(sanitize_filename(info.filename), taken)
+                # Reserve before the first await: concurrent files may carry the
+                # same gateway name.
+                taken.add(local_name.lower())
                 dest = ospath.join(base, local_name)
-                await self._download_cdn(info, dest)
+                await self._download_cdn(info, dest, progress.feed)
                 if self._listener.is_cancelled:
                     await _discard(dest)
                     return None, "cancelled"
-                self._processed += self._current_downloaded
-                self._current_downloaded = 0
-                taken.add(local_name.lower())
+                self._processed += progress.n
                 if stream is not None:
                     await stream.submit(dest)
                 return local_name, None
             except PikPakError as exc:
                 if dest is not None:
                     await _discard(dest)
-                self._current_downloaded = 0
+                    # Release the name so a retry of this file keeps it.
+                    taken.discard(ospath.basename(dest).lower())
                 if self._listener.is_cancelled:
                     return None, "cancelled"
                 if not exc.stale or attempt == _STALE_ATTEMPTS:
@@ -205,6 +239,8 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
                 if refreshed is None:
                     return None, "this file is no longer in the share"
                 current = refreshed
+            finally:
+                self._current_downloaded -= progress.n
         return None, "download failed"
 
     async def _download_files(
@@ -214,19 +250,24 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
         base: str,
         stream=None,
     ) -> list[str]:
-        """Download *files* in listing order and return the failures."""
+        """Download *files* a few at a time and return the failures.
+
+        Up to four gateway calls run at once (``PIKPAK_DOWNLOAD_SEM``); the
+        files still land in the order their fetches finish, not listing order.
+        """
         failures: list[str] = []
         taken: set[str] = set()
         self._total_count = len(files)
-        for index, entry in enumerate(files, 1):
+
+        async def fetch(index: int, entry: PikPakEntry) -> None:
             if self._listener.is_cancelled:
-                break
+                return
             LOGGER.info(
                 f"PikPak: file {index}/{len(files)} {entry.name or entry.id}"
             )
-            async with PIKPAK_DOWNLOAD_LOCK:
+            async with PIKPAK_DOWNLOAD_SEM:
                 if self._listener.is_cancelled:
-                    break
+                    return
                 local_name, failure = await self._fetch_file(
                     share_url, entry, base, taken, stream
                 )
@@ -237,10 +278,12 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
                     f"PikPak: file {index}/{len(files)} failed: "
                     f"{label} ({failure})"
                 )
-                continue
+                return
             self._done_count += 1
             if self._single_file and local_name:
                 self._listener.name = local_name
+
+        await gather(*(fetch(index, entry) for index, entry in enumerate(files, 1)))
         return failures
 
     async def _list_files(
