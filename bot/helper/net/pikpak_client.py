@@ -56,9 +56,20 @@ from urllib.parse import urlparse
 import httpx
 from aiofiles import open as aiopen
 
+from ...core.config_manager import Config
 from .gateway import gateway_headers, gateway_url
 
 LOGGER = getLogger(__name__)
+
+
+def pikpak_proxy() -> str | None:
+    """The configured PikPak egress proxy, or ``None`` when unset.
+
+    Shared by the aria2 fast path and the httpx fallback so the two cannot
+    disagree about where PikPak traffic leaves from.
+    """
+    value = (getattr(Config, "PIKPAK_PROXY", "") or "").strip().rstrip("/")
+    return value or None
 
 _CHUNK = 1024 * 1024
 _MAX_FILENAME_BYTES = 200
@@ -205,7 +216,7 @@ class PikPakClient:
     def __init__(self, *, http: httpx.AsyncClient | None = None) -> None:
         self._owns_http = http is None
         self._http = http or httpx.AsyncClient(
-            timeout=_TIMEOUT, follow_redirects=True
+            timeout=_TIMEOUT, follow_redirects=True, proxy=pikpak_proxy()
         )
 
     async def __aenter__(self) -> PikPakClient:

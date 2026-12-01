@@ -368,34 +368,35 @@ def _helper(client, files: list[PikPakEntry]) -> pikpak_download.PikPakDownloadH
     return helper
 
 
+class _FakeAria2:
+    def __init__(self) -> None:
+        self.uris: list[str] = []
+        self.options: dict[str, str] = {}
+
+    async def addUri(self, uris, options, position=0):
+        self.uris = list(uris)
+        self.options = dict(options)
+        Path(options["dir"], options["out"]).write_bytes(b"data")
+        return "gid1"
+
+    async def tellStatus(self, gid):
+        return {
+            "gid": gid,
+            "status": "complete",
+            "completedLength": "4",
+            "totalLength": "4",
+            "errorMessage": "",
+        }
+
+    async def removeDownloadResult(self, gid):
+        return None
+
+    async def forceRemove(self, gid):
+        return None
+
+
 async def test_aria2_is_preferred_for_a_resolved_cdn_link(tmp_path, monkeypatch):
     from bot.core.torrent_manager import TorrentManager
-
-    class _FakeAria2:
-        def __init__(self) -> None:
-            self.uris: list[str] = []
-            self.options: dict[str, str] = {}
-
-        async def addUri(self, uris, options, position=0):
-            self.uris = list(uris)
-            self.options = dict(options)
-            Path(options["dir"], options["out"]).write_bytes(b"data")
-            return "gid1"
-
-        async def tellStatus(self, gid):
-            return {
-                "gid": gid,
-                "status": "complete",
-                "completedLength": "4",
-                "totalLength": "4",
-                "errorMessage": "",
-            }
-
-        async def removeDownloadResult(self, gid):
-            return None
-
-        async def forceRemove(self, gid):
-            return None
 
     aria2 = _FakeAria2()
     monkeypatch.setattr(TorrentManager, "aria2", aria2)
@@ -413,10 +414,33 @@ async def test_aria2_is_preferred_for_a_resolved_cdn_link(tmp_path, monkeypatch)
     assert failures == []
     assert aria2.uris == ["https://cdn.test/V1"]
     assert aria2.options["out"] == "V1.bin"
-    assert aria2.options["split"] == "10"
-    assert aria2.options["max-connection-per-server"] == "10"
-    assert aria2.options["min-split-size"] == "10M"
+    assert aria2.options["split"] == "4"
+    assert aria2.options["max-connection-per-server"] == "4"
+    assert aria2.options["min-split-size"] == "4M"
+    assert aria2.options["timeout"] == "20"
+    assert aria2.options["max-tries"] == "5"
+    assert "all-proxy" not in aria2.options
     assert (tmp_path / "V1.bin").read_bytes() == b"data"
+
+
+async def test_aria2_routes_through_the_configured_proxy(tmp_path, monkeypatch):
+    from bot.core.torrent_manager import TorrentManager
+
+    monkeypatch.setattr(Config, "PIKPAK_PROXY", "http://u:p@proxy.test:8888/")
+    aria2 = _FakeAria2()
+    monkeypatch.setattr(TorrentManager, "aria2", aria2)
+    files = [PikPakEntry("V1", "one.bin", 4, False)]
+    helper = _helper(_FakeClient(_Tracker(), files), files)
+
+    failures = await helper._download_files(SHARE, files, str(tmp_path))
+
+    assert failures == []
+    assert aria2.options["all-proxy"] == "http://u:p@proxy.test:8888"
+
+
+def test_pikpak_proxy_is_none_when_unset(monkeypatch):
+    monkeypatch.setattr(Config, "PIKPAK_PROXY", "  ")
+    assert pikpak_client.pikpak_proxy() is None
 
 
 async def test_two_tasks_never_overlap_a_download_call(tmp_path):

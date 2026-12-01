@@ -38,6 +38,10 @@ class Config:
     # Gateway configuration for scrapers and resolvers
     GATEWAY_URL = "https://api.piyann.my.id"
     GATEWAY_TOKEN = ""
+    # Egress proxy for PikPak CDN traffic, e.g. http://user:pass@host:port.
+    # PikPak throttles this bot's region to ~0.4 MB/s; a proxy in the account's
+    # region is ~10x. Empty keeps the direct path.
+    PIKPAK_PROXY = ""
     # Terabox ndus session cookie value, without the "ndus=" prefix. Passed to
     # the gateway as the ``ndus`` query param so dlinks are minted against this
     # session and the bot fetches them straight from the CDN (no relay). Empty

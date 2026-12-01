@@ -35,6 +35,7 @@ from ..net.pikpak_client import (
     PikPakDownload,
     PikPakEntry,
     PikPakError,
+    pikpak_proxy,
     sanitize_filename,
 )
 from ..util.resolve_gate import resolve_gate
@@ -90,9 +91,11 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
     async def _download_via_aria2(self, url: str, dest: str) -> bool:
         """Start one aria2 download and wait it out; False means "use httpx".
 
-        The options mirror ``aria-nox.sh``: ten connections, ten-megabyte
-        pieces. They are set per download so the fallback and the rest of the
-        bot do not inherit them.
+        Four connections: the CDN answers a burst of ten with 403, and what is
+        won past four is paid back in retries. Short timeouts so a stalled
+        range is dropped instead of showing 0 B/s for a minute. The options
+        are per download, so the rest of the bot and the httpx fallback do not
+        inherit them; ``PIKPAK_PROXY``, when set, applies to both.
         """
         from ...core.torrent_manager import TorrentManager
 
@@ -102,12 +105,18 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
         options = {
             "dir": ospath.dirname(dest),
             "out": ospath.basename(dest),
-            "split": "10",
-            "max-connection-per-server": "10",
-            "min-split-size": "10M",
+            "split": "4",
+            "max-connection-per-server": "4",
+            "min-split-size": "4M",
+            "timeout": "20",
+            "connect-timeout": "10",
+            "max-tries": "5",
+            "retry-wait": "1",
             "allow-overwrite": "true",
             "auto-file-renaming": "false",
         }
+        if proxy := pikpak_proxy():
+            options["all-proxy"] = proxy
         try:
             gid = await aria2.addUri(
                 uris=[url], options=options, position=0
