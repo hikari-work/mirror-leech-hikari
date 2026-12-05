@@ -9,7 +9,9 @@ Verified against the gateway source in ``/home/stefani/api-gate``
 * ``GET /api/v1/pikpak/share?url=<share link>`` answers
   ``{success, share_id, total_files, files[{id, name, kind, is_folder, size,
   mime_type, parent_id}], error, timestamp, duration_ms}``. Read-only and
-  recursive, with no file-count or folder-depth cap.
+  recursive, with no file-count or folder-depth cap. A share-page link with an
+  encoded folder chain (``/s/<share_id>/<encoded-folder-id>``) is sent whole:
+  the gateway decodes it and lists only that folder (or that one file).
 * ``GET /api/v1/pikpak/download?url=<same share link>&file_id=<id>`` answers
   ``{success, download_url, file_id, filename, file_size, expires_at, purged,
   error, timestamp, duration_ms}``. ``file_id`` is the id the file has in the
@@ -148,7 +150,13 @@ def is_pikpak_link(url: str) -> bool:
 
 
 def parse_share_link(link: str) -> str:
-    """Validate a share link and return it stripped, query (``?pwd=``) intact."""
+    """Validate a share link and return it stripped, query (``?pwd=``) intact.
+
+    A web share link may carry the folder it was opened in as extra path
+    segments (``/s/<share_id>/<encoded-folder-id>``). They belong to the share,
+    not to the local path, so they are accepted and passed through unchanged:
+    the gateway decodes them and scopes its listing to that folder.
+    """
     text = (link or "").strip()
     try:
         parsed = urlparse(text)
@@ -159,9 +167,9 @@ def parse_share_link(link: str) -> str:
         raise PikPakError(_INVALID_LINK)
     segments = [part for part in parsed.path.split("/") if part]
     if (
-        len(segments) != 2
+        len(segments) < 2
         or segments[0] != "s"
-        or not _SHARE_SEGMENT.fullmatch(segments[1])
+        or not all(_SHARE_SEGMENT.fullmatch(part) for part in segments[1:])
     ):
         raise PikPakError(_INVALID_LINK)
     return text
@@ -174,8 +182,12 @@ _INVALID_LINK = (
 
 
 def share_id_of(link: str) -> str:
-    """The ``<share_id>`` segment of an already validated share link."""
-    return [part for part in urlparse(link).path.split("/") if part][-1]
+    """The ``<share_id>`` segment of an already validated share link.
+
+    It is the segment after ``s``, not the last one: a share-page link appends
+    encoded folder ids after it.
+    """
+    return [part for part in urlparse(link).path.split("/") if part][1]
 
 
 def sanitize_filename(name: str, fallback: str = "pikpak-file") -> str:

@@ -19,9 +19,17 @@ from bot.helper.net.pikpak_client import (
     PikPakError,
     parse_share_link,
     sanitize_filename,
+    share_id_of,
 )
 
 SHARE = "https://mypikpak.com/s/VP45AOkZd6hLOKNtqrKemsUKo2"
+# A share page opened in its top folder: the trailing segment is that folder's
+# id, encoded with the share id. The gateway decodes it and lists only that
+# folder; the client must pass the link through untouched.
+FOLDER_SHARE = (
+    "https://mypikpak.com/s/VOvgdDANN_7s6UMZ3DrSi-vso2/"
+    "AAAABp5IAAAAAAAAAAAADQaMo2_VOv"
+)
 API = "https://api.piyann.my.id"
 
 
@@ -228,9 +236,41 @@ def test_share_link_is_validated_against_the_mypikpak_pattern():
         "https://mypikpak.com/pikpak",
         "https://mypikpak.com/s/",
         "mypikpak.com/s/Vabc",
+        "https://mypikpak.com/s/Vabc/not a segment",
     ):
         with pytest.raises(PikPakError):
             parse_share_link(bad)
+
+
+def test_a_share_page_link_keeps_its_folder_segment():
+    """The trailing encoded folder id belongs to the share, not to the path."""
+    assert parse_share_link(FOLDER_SHARE) == FOLDER_SHARE
+    assert share_id_of(FOLDER_SHARE) == "VOvgdDANN_7s6UMZ3DrSi-vso2"
+
+
+async def test_share_sends_the_whole_share_page_link_to_the_gateway(monkeypatch):
+    monkeypatch.setattr(Config, "GATEWAY_TOKEN", "")
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "share_id": "VOvgdDANN_7s6UMZ3DrSi-vso2",
+                "total_files": 0,
+                "files": [],
+                "error": "",
+                "timestamp": 1,
+                "duration_ms": 1.0,
+            },
+        )
+
+    async with _client(handler) as client:
+        assert await client.share(FOLDER_SHARE) == []
+
+    assert seen[0].url.params["url"] == FOLDER_SHARE
 
 
 def test_sanitize_keeps_gateway_unicode_and_at_prefix():
@@ -254,6 +294,11 @@ async def test_leech_resolver_parses_share_and_rejects_bad_path():
     assert await resolve_pikpak(listener) is True
     assert listener.link["pikpak"]["url"] == SHARE
     assert listener.link["pikpak"]["share_id"] == "VP45AOkZd6hLOKNtqrKemsUKo2"
+
+    folder = _Listener(FOLDER_SHARE)
+    assert await resolve_pikpak(folder) is True
+    assert folder.link["pikpak"]["url"] == FOLDER_SHARE
+    assert folder.link["pikpak"]["share_id"] == "VOvgdDANN_7s6UMZ3DrSi-vso2"
 
     bad = _Listener("https://mypikpak.com/foo")
     assert await resolve_pikpak(bad) is False
