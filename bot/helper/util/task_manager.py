@@ -1,5 +1,7 @@
 from asyncio import Event
 
+from psutil import disk_usage
+
 from ... import (
     DOWNLOAD_DIR,
     LOGGER,
@@ -210,4 +212,35 @@ async def user_limit_refusal(user_id: int) -> str | None:
     return (
         f"You already hold {held}. One user may hold {allowed} at once --"
         " wait for one of them to finish before adding another."
+    )
+
+
+DISK_USAGE_LIMIT = 90.0
+"""Percent full at which this disk stops accepting new tasks.
+
+Measured on ``DOWNLOAD_DIR``, where every task's bytes land.
+"""
+
+
+def disk_space_refusal() -> str | None:
+    """Why no new task may start, or None while the disk has room.
+
+    The bound is admission, not the tasks already running: those are the ones
+    freeing the disk as they finish, so refusing them too would leave nothing
+    to make room. Inside a bulk this is what stops the batch growing, one
+    child at a time, while the links already started keep their files.
+
+    A ``DOWNLOAD_DIR`` that cannot be read logs and refuses nothing -- the
+    download reports that far better a moment later than this could guess.
+    """
+    try:
+        percent = disk_usage(DOWNLOAD_DIR).percent
+    except OSError as e:
+        LOGGER.warning(f"Can't read disk usage of {DOWNLOAD_DIR}: {e}")
+        return None
+    if percent < DISK_USAGE_LIMIT:
+        return None
+    return (
+        f"Disk is {percent:.1f}% full (limit {DISK_USAGE_LIMIT:.0f}%)."
+        " Free some space before adding another task."
     )

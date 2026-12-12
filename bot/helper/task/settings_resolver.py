@@ -26,7 +26,7 @@ from ..upload.s3_uploader import s3_config_error
 from ..util.bot_utils import get_size_bytes
 from ..util.links_utils import is_telegram_link
 from ..util.media_utils import create_thumb
-from ..util.task_manager import user_limit_refusal
+from ..util.task_manager import disk_space_refusal, user_limit_refusal
 from ._host import TaskConfigHost
 
 # Telegram's per-file ceiling for a bot token; a premium user session raises it.
@@ -81,7 +81,7 @@ class SettingsResolverMixin(TaskConfigHost):
             f"Can't check {what} right now: {error}. Try again in a moment."
         )
 
-    async def before_start(self, enforce_user_limit: bool = True) -> None:
+    async def before_start(self, enforce_limits: bool = True) -> None:
         """Settle every task setting that was left to a default.
 
         Order matters: the destination has the last word on which session
@@ -94,13 +94,17 @@ class SettingsResolverMixin(TaskConfigHost):
         a remote folder. ``_resolve_upload_destination`` in particular can raise
         "Chat not found!" for a task that was never going to post anything.
 
-        The per-user cap is checked first, before any of that work: a user who
+        The limits are checked first, before any of that work: a disk at
+        ``DISK_USAGE_LIMIT`` turns the task away whatever it is, and a user who
         has already reached ``USER_QUEUE_MAX`` tasks or ``USER_QUEUE_SIZE_MAX``
-        bytes is turned away with a message rather than queued.
-        ``enforce_user_limit`` is false only for restart recovery, which
-        resumes tasks that were already admitted.
+        bytes is turned away with a message rather than queued. The disk has no
+        exemption, because the space it measures is not anyone's alone.
+        ``enforce_limits`` is false only for restart recovery, which resumes
+        tasks that were already admitted.
         """
-        if enforce_user_limit:
+        if enforce_limits:
+            if refusal := disk_space_refusal():
+                raise ValueError(refusal)
             if refusal := await user_limit_refusal(self.user_id):
                 raise ValueError(refusal)
         self._resolve_name_substitutions()

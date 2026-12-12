@@ -30,6 +30,12 @@ DEST = -1001234567890
 USER = 42
 
 
+@pytest.fixture(autouse=True)
+def _disk_room(monkeypatch):
+    """What this file pins is the settings chain, not the host's disk."""
+    monkeypatch.setattr(sr, "disk_space_refusal", lambda: None)
+
+
 # ── fakes ───────────────────────────────────────────────────────────
 
 

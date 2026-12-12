@@ -7,9 +7,10 @@ Two values bound one non-owner user: ``USER_QUEUE_MAX`` tasks, and
 turned away, so a user may add up to the task bound as long as they stay under
 the size bound. The refusal is raised in ``before_start``, which both task-entry
 classes already run inside a ``try/except -> fail_task`` that turns the raise
-into a message to the user. Restart recovery passes ``enforce_user_limit=False``
+into a message to the user. Restart recovery passes ``enforce_limits=False``
 so a task that was already admitted before the restart is never turned away on
-the way back.
+the way back. That same call site asks the disk gate first, so this file has to
+keep the disk out of the way (``_disk_room``).
 """
 
 from __future__ import annotations
@@ -28,6 +29,12 @@ from bot.helper.task.settings_resolver import SettingsResolverMixin
 USER = 42
 OTHER = 99
 OWNER = 7
+
+
+@pytest.fixture(autouse=True)
+def _disk_room(monkeypatch):
+    """This file is about the per-user cap; the disk has room for everyone."""
+    monkeypatch.setattr(sr, "disk_space_refusal", lambda: None)
 
 TASK_CAP = 3
 SIZE_CAP = "1k"
@@ -296,8 +303,8 @@ async def test_before_start_lets_an_under_limit_user_past(monkeypatch):
 
 
 async def test_recovery_skips_the_cap_even_when_over(monkeypatch):
-    # enforce_user_limit=False must not even consult the counter, so a user who
-    # is over the cap still gets resumed (reaching the first resolve step).
+    # enforce_limits=False must not even consult the counter, so a user who is
+    # over the cap still gets resumed (reaching the first resolve step).
     monkeypatch.setattr(sr, "user_limit_refusal", _refusal)
     with pytest.raises(_Reached):
-        await _Listener().before_start(enforce_user_limit=False)
+        await _Listener().before_start(enforce_limits=False)
