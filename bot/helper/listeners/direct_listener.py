@@ -2,10 +2,30 @@ from asyncio import gather, Semaphore, sleep, TimeoutError
 from aiohttp.client_exceptions import ClientError
 from os import path as ospath
 
-from aiofiles.os import path as aiopath
+from aiofiles import open as aiopen
+from aiofiles.os import remove, path as aiopath
 
 from ... import LOGGER
 from ...core.torrent_manager import TorrentManager, aria2_name
+from ..util.bot_utils import sync_to_async
+
+# How many times one file is re-minted and re-fetched after the CDN answered its
+# dlink with Terabox's anti-bot JSON instead of the file.
+_GATE_RETRIES = 3
+_GATE_MAX_BYTES = 4096
+
+
+async def _gate_document(path: str) -> bool:
+    """Whether a finished download is Terabox's anti-bot JSON, not the file.
+
+    Decided by size first: the gate document is ~114 bytes and no real media is.
+    """
+    from ..download.direct_link_generators.hosts.terabox import terabox_gate_body
+
+    if await aiopath.getsize(path) > _GATE_MAX_BYTES:
+        return False
+    async with aiopen(path, "rb") as f:
+        return terabox_gate_body(await f.read(_GATE_MAX_BYTES))
 
 
 class DirectListener:
@@ -114,15 +134,41 @@ class DirectListener:
             # ``--auto-file-renaming`` between them.
             LOGGER.info(f"Already downloaded, skipping: {target}")
             return target
-        try:
-            gid = await TorrentManager.aria2.addUri(
-                uris=[content["url"]], options=a2c_opt, position=0
+        for attempt in range(_GATE_RETRIES + 1):
+            try:
+                gid = await TorrentManager.aria2.addUri(
+                    uris=[content["url"]], options=a2c_opt, position=0
+                )
+            except (TimeoutError, ClientError, Exception) as e:
+                self._failed += 1
+                LOGGER.error(f"Unable to download {filename} due to: {e}")
+                return None
+            file_path = await self._await_download(gid, target)
+            if file_path is None:
+                return None
+            if not await _gate_document(file_path):
+                return file_path
+            # A 200 carrying Terabox's anti-bot JSON: aria2 called it complete and
+            # the junk would be uploaded as the video. Re-mint and fetch again.
+            await remove(file_path)
+            LOGGER.warning(
+                f"Terabox: {filename} came back as the anti-bot gate; "
+                f"re-minting [{attempt + 1}/{_GATE_RETRIES}]"
             )
-        except (TimeoutError, ClientError, Exception) as e:
-            self._failed += 1
-            LOGGER.error(f"Unable to download {filename} due to: {e}")
-            return None
-        return await self._await_download(gid, target)
+            refreshed = None
+            if source := content.get("source"):
+                if attempt < _GATE_RETRIES:
+                    from ..download.direct_link_generators.hosts.terabox import (
+                        terabox_refresh,
+                    )
+
+                    refreshed = await sync_to_async(terabox_refresh, source, filename)
+            if not refreshed:
+                self._failed += 1
+                LOGGER.error(f"Unable to download {filename}: terabox need verify")
+                return None
+            content["url"], header = refreshed
+            a2c_opt["header"] = [*header, *(content.get("headers") or [])]
 
     @staticmethod
     async def _is_complete(target: str) -> bool:

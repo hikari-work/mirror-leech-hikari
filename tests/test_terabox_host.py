@@ -10,6 +10,7 @@ configured locally, because only the former can fetch those dlinks.
 
 from __future__ import annotations
 
+import io
 from urllib.parse import urlparse
 
 import pytest
@@ -20,15 +21,31 @@ import pytest
 
 
 class _Resp:
-    def __init__(self, status, payload, headers=None):
+    """One answer: the gateway's JSON, and the bytes a probe reads back.
+
+    The same double serves both because ``terabox_gate_body`` only looks at the
+    body -- the gate is exactly the case where the status says the download
+    worked.
+    """
+
+    def __init__(
+        self, status, payload, headers=None, content=b"\x00\x00\x00\x18ftypmp42"
+    ):
         self.status_code = status
         self._payload = payload
         self.headers = headers or {}
+        self.raw = io.BytesIO(content)
 
     def json(self):
         if self._payload is None:
             raise ValueError("not JSON")
         return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
 
 
 class _Session:
@@ -58,14 +75,18 @@ class _Session:
         return False
 
 
-def _listing(files=2, cookie=None):
+def _listing(files=2, cookie=None, prefix="f"):
     """A gateway success with ``files`` dlinks, and a session when asked."""
     download = {"cookie": cookie} if cookie else None
     return {
         "success": True,
         "title": "share",
         "files": [
-            {"name": f"f{i}.mp4", "dlink": f"https://cdn.test/{i}", "size": 10}
+            {
+                "name": f"{prefix}{i}.mp4",
+                "dlink": f"https://cdn.test/{prefix}{i}",
+                "size": 10,
+            }
             for i in range(files)
         ],
         "download": download,
@@ -73,6 +94,11 @@ def _listing(files=2, cookie=None):
 
 
 GATEWAY_PATH = "/api/v1/scrape/terabox"
+
+
+def _gateway_calls(session):
+    """How many of the session's requests were scrapes, not CDN probes."""
+    return sum(GATEWAY_PATH in url for url in session.urls)
 
 
 # ── the retry ────────────────────────────────────────────────────────
@@ -85,7 +111,7 @@ def test_a_transient_failure_is_retried(terabox, monkeypatch):
 
     result = terabox.terabox("https://terabox.com/s/abc")
 
-    assert session.calls == 2
+    assert _gateway_calls(session) == 2
     assert result["contents"][0]["filename"] == "f0.mp4"
 
 
@@ -100,7 +126,7 @@ def test_a_rate_limit_is_retried(terabox, monkeypatch):
 
     result = terabox.terabox("https://terabox.com/s/abc")
 
-    assert session.calls == 2
+    assert _gateway_calls(session) == 2
     assert result["title"] == "share"
 
 
@@ -114,7 +140,7 @@ def test_a_share_with_no_links_is_final(terabox, monkeypatch):
     with pytest.raises(terabox.DirectDownloadLinkException, match="no links"):
         terabox.terabox("https://terabox.com/s/abc")
 
-    assert session.calls == 1
+    assert _gateway_calls(session) == 1
 
 
 def test_the_status_decides_even_an_empty_listing(terabox, monkeypatch):
@@ -128,7 +154,7 @@ def test_the_status_decides_even_an_empty_listing(terabox, monkeypatch):
 
     result = terabox.terabox("https://terabox.com/s/abc")
 
-    assert session.calls == 2
+    assert _gateway_calls(session) == 2
     assert result["contents"][0]["filename"] == "f0.mp4"
 
 
@@ -140,7 +166,7 @@ def test_gives_up_after_its_attempts(terabox, monkeypatch):
     with pytest.raises(terabox.DirectDownloadLinkException, match="503"):
         terabox.terabox("https://terabox.com/s/abc")
 
-    assert session.calls == terabox.TERABOX_ATTEMPTS
+    assert _gateway_calls(session) == terabox.TERABOX_ATTEMPTS
 
 
 def test_a_removed_share_is_not_retried(terabox, monkeypatch):
@@ -151,7 +177,7 @@ def test_a_removed_share_is_not_retried(terabox, monkeypatch):
     with pytest.raises(terabox.DirectDownloadLinkException, match="share not found"):
         terabox.terabox("https://terabox.com/s/abc")
 
-    assert session.calls == 1
+    assert _gateway_calls(session) == 1
 
 
 def test_only_a_retry_bypasses_the_gateway_cache(terabox, monkeypatch):
@@ -237,7 +263,7 @@ def test_a_single_file_is_returned_bare(terabox, monkeypatch):
 
     url, header = terabox.terabox("https://terabox.com/s/abc")
 
-    assert url == "https://cdn.test/0"
+    assert url == "https://cdn.test/f0"
     assert header[0].startswith("Cookie: ndus=x")
 
 
@@ -256,6 +282,112 @@ def test_the_configured_session_reaches_the_gateway_as_a_param(terabox, monkeypa
 def test_a_direct_file_link_is_passed_through(terabox):
     """``/file/`` is already a CDN address; nothing to scrape."""
     assert terabox.terabox("https://terabox.com/file/abc") == "https://terabox.com/file/abc"
+
+
+# ── the anti-bot gate ───────────────────────────────────────────────
+
+
+GATE = b'{"request_id_string":"1","request_id":1,"errmsg":"need verify","errno":400141}'
+
+
+def test_the_gate_document_is_recognised_by_its_body(terabox):
+    assert terabox.terabox_gate_body(GATE)
+    assert not terabox.terabox_gate_body(b"\x00\x00\x00\x18ftypmp42")
+    # A real file that happens to contain the digits is not the gate: only the
+    # parsed body decides.
+    assert not terabox.terabox_gate_body(b"x" * 5000 + b"400141")
+
+
+def test_a_gated_listing_is_scraped_again_under_a_fresh_session(
+    terabox, monkeypatch
+):
+    """The gate is a property of the session, so only a fresh scrape clears it.
+
+    The listing is full of dlinks either way -- what separates the two is what
+    the CDN answers when one of them is actually read.
+    """
+    session = _Session(
+        _Resp(200, _listing()),
+        _Resp(200, None, content=GATE),
+        _Resp(200, _listing(prefix="g")),
+        _Resp(200, None, content=b"real bytes"),
+    )
+    monkeypatch.setattr(terabox, "Session", lambda: session)
+    monkeypatch.setattr(terabox, "sleep", lambda seconds: None)
+
+    result = terabox.terabox("https://terabox.com/s/abc")
+
+    assert result["contents"][0]["filename"] == "g0.mp4"
+    gateway = [p for u, p in zip(session.urls, session.params) if GATEWAY_PATH in u]
+    assert gateway[1]["nocache"] == "1"
+
+
+def test_a_share_gated_on_every_attempt_is_an_error(terabox, monkeypatch):
+    """No junk listing is handed back as if it were the share."""
+    session = _Session(
+        _Resp(200, _listing()),
+        _Resp(200, None, content=GATE),
+        _Resp(200, _listing()),
+        _Resp(200, None, content=GATE),
+        _Resp(200, _listing()),
+        _Resp(200, None, content=GATE),
+    )
+    monkeypatch.setattr(terabox, "Session", lambda: session)
+    monkeypatch.setattr(terabox, "sleep", lambda seconds: None)
+
+    with pytest.raises(terabox.DirectDownloadLinkException, match="need verify"):
+        terabox.terabox("https://terabox.com/s/abc")
+
+
+def test_the_probe_asks_the_cdn_for_plain_bytes(terabox):
+    """``requests`` would offer gzip, and a gzipped gate hides its own errno."""
+    seen = {}
+
+    class _OneShot:
+        def get(self, url, headers=None, **kwargs):
+            seen.update(headers)
+            return _Resp(200, None, content=b"real")
+
+    gated = terabox.terabox_gated(
+        _OneShot(), "https://cdn.test/0", ["Cookie: ndus=x"]
+    )
+    assert not gated
+    assert seen["Range"] == f"bytes=0-{terabox.TERABOX_PROBE_BYTES - 1}"
+    assert seen["Accept-Encoding"] == "identity"
+    assert seen["Cookie"] == "ndus=x"
+
+
+def test_a_probe_that_cannot_read_is_not_a_gate(terabox, monkeypatch):
+    """Fail-open: a probe hiccup must not cost a share that is otherwise fine."""
+    session = _Session(_Resp(200, _listing()), ValueError("probe died"))
+    monkeypatch.setattr(terabox, "Session", lambda: session)
+    monkeypatch.setattr(terabox, "sleep", lambda seconds: None)
+
+    result = terabox.terabox("https://terabox.com/s/abc")
+
+    assert _gateway_calls(session) == 1
+    assert session.urls[1] == "https://cdn.test/f0"
+    assert result["contents"][0]["filename"] == "f0.mp4"
+
+
+def test_one_file_can_be_re_minted_on_its_own(terabox, monkeypatch):
+    """The per-file retry: a fresh dlink and the session it was minted under."""
+    terabox.Config.TERABOX_NDUS = "fresh"
+    session = _Session(_Resp(200, _listing()))
+    monkeypatch.setattr(terabox, "Session", lambda: session)
+
+    url, header = terabox.terabox_refresh("https://terabox.com/s/abc", "f1.mp4")
+
+    assert url == "https://cdn.test/f1"
+    assert header[0].startswith("Cookie: ndus=fresh")
+    assert session.urls[1] == "https://cdn.test/f1"
+
+
+def test_a_file_missing_from_the_listing_cannot_be_re_minted(terabox, monkeypatch):
+    session = _Session(_Resp(200, _listing()))
+    monkeypatch.setattr(terabox, "Session", lambda: session)
+
+    assert terabox.terabox_refresh("https://terabox.com/s/abc", "nope.mp4") is None
 
 
 # ── backoff ──────────────────────────────────────────────────────────

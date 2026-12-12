@@ -7,6 +7,7 @@ configured the gateway mints the links with its own pool and hands back the
 session in ``download.cookie``, which the same header reuses.
 """
 
+from json import loads
 from os import path as ospath
 from random import uniform
 from time import sleep
@@ -52,6 +53,13 @@ single slow scrape was fatal and the share read as dead.
 
 TERABOX_ATTEMPTS = 3
 TERABOX_MAX_RETRY_DELAY = 30
+
+# The anti-bot gate: a gated dlink answers HTTP 200 with a ~114 byte
+# ``{"errno":400141,"errmsg":"need verify"}`` document instead of the file, so a
+# download has to be judged by its body and not by its status.
+TERABOX_GATE_ERRNO = 400141
+TERABOX_PROBE_BYTES = 2048
+TERABOX_PROBE_TIMEOUT = 30
 
 # "Come back later" statuses. A bulk used to give up on the first 429 and report
 # the share as dead, which is how half a batch could fail while every link in it
@@ -102,6 +110,46 @@ def _build_header(download_info: dict, header_cookie: str = "") -> list[str]:
     if cookie:
         header.insert(0, f"Cookie: {cookie}")
     return header
+
+
+def terabox_gate_body(data: bytes) -> bool:
+    """Whether *data* is Terabox's anti-bot document rather than the file's bytes.
+
+    A gated dlink answers HTTP 200 with a ~114 byte ``{"errno":400141,
+    "errmsg":"need verify"}`` instead of the file, which is why the gate has to
+    be read from the body: the status says the download worked.
+    """
+    if b"400141" not in data:
+        return False
+    try:
+        payload = loads(data.decode("utf-8", "replace"))
+    except ValueError:
+        return False
+    return isinstance(payload, dict) and payload.get("errno") == TERABOX_GATE_ERRNO
+
+
+def terabox_gated(session: Session, url: str, header: list[str]) -> bool:
+    """One ranged read of *url*: is the CDN answering with the gate?
+
+    Fail-open on purpose: a probe that cannot read is no evidence of a gate, and
+    failing a whole share over a probe hiccup costs more than the junk it looks
+    for. The header is the one the download itself will use, because the gate is
+    a property of the session, not of the URL.
+    """
+    try:
+        headers = dict(line.split(": ", 1) for line in header)
+        headers["Range"] = f"bytes=0-{TERABOX_PROBE_BYTES - 1}"
+        # Plain bytes, because aria2 sends no Accept-Encoding either and a
+        # gzipped gate document hides the errno this looks for. Measured on the
+        # CDN: one dlink answered a request with HTTP 200 and gzipped JSON.
+        headers["Accept-Encoding"] = "identity"
+        with session.get(
+            url, headers=headers, timeout=TERABOX_PROBE_TIMEOUT, stream=True
+        ) as resp:
+            data = resp.raw.read(TERABOX_PROBE_BYTES) or b""
+    except Exception:
+        return False
+    return terabox_gate_body(data)
 
 
 def terabox_read(
@@ -162,7 +210,71 @@ def terabox_read(
     return response, header_cookie, None, False, None
 
 
-def _collect_contents(files: list[dict]) -> tuple[list[dict], int]:
+def _share_params(source: str) -> dict:
+    """The gateway query for one share, with the configured session when set."""
+    params = {"q": source}
+    if ndus := (Config.TERABOX_NDUS or "").strip():
+        params["ndus"] = ndus
+    return params
+
+
+def _resolve_share(
+    params: dict, wanted: str = ""
+) -> tuple[dict, list[dict], list[str]]:
+    """Scrape until a scrape hands back a session the CDN actually serves.
+
+    Answers ``(response, files, header)``. "Usable" is decided by the CDN, not by
+    the gateway: a listing full of dlinks can still download as errno 400141
+    documents, so the probe turns that into the retry the gateway cache alone
+    cannot give -- a fresh scrape is minted under a fresh session. *wanted* picks
+    which dlink to probe by filename (the per-file retry); empty probes the first.
+    Raises ``DirectDownloadLinkException`` once the attempts are spent.
+    """
+    reason, retryable, retry_after = "unknown error", False, None
+    with Session() as session:
+        for attempt in range(1, TERABOX_ATTEMPTS + 1):
+            response, header_cookie, reason, retryable, retry_after = terabox_read(
+                session, params, nocache=attempt > 1
+            )
+            if response:
+                files = [f for f in (response.get("files") or []) if f.get("dlink")]
+                header = _build_header(response.get("download") or {}, header_cookie)
+                if wanted:
+                    probe = next((f for f in files if f.get("name") == wanted), None)
+                else:
+                    probe = files[0] if files else None
+                if probe is None or not terabox_gated(session, probe["dlink"], header):
+                    return response, files, header
+                reason, retryable = "Terabox anti-bot gate: need verify", True
+            if not retryable or attempt == TERABOX_ATTEMPTS:
+                break
+            delay = terabox_retry_delay(attempt, retry_after)
+            LOGGER.info(
+                f"Terabox: {reason}, retrying in {delay:.1f}s "
+                f"[{attempt}/{TERABOX_ATTEMPTS}]"
+            )
+            sleep(delay)
+    raise DirectDownloadLinkException(f"ERROR: {reason}")
+
+
+def terabox_refresh(source: str, filename: str) -> tuple[str, list[str]] | None:
+    """Re-mint one file's dlink after the CDN answered it with the gate.
+
+    The downloader calls this once per gated file; ``None`` means the share
+    cannot hand that file over and the file counts as failed.
+    """
+    try:
+        _, files, header = _resolve_share(_share_params(source), wanted=filename)
+    except DirectDownloadLinkException as e:
+        LOGGER.warning(f"Terabox: could not re-mint {filename}: {e}")
+        return None
+    for file in files:
+        if file.get("name") == filename:
+            return file["dlink"], header
+    return None
+
+
+def _collect_contents(files: list[dict], source: str) -> tuple[list[dict], int]:
     """Flatten the gateway's file list into ``contents`` entries and a total size."""
     contents: list[dict] = []
     total_size = 0
@@ -172,6 +284,9 @@ def _collect_contents(files: list[dict]) -> tuple[list[dict], int]:
                 "path": ospath.dirname(file.get("path", "")).lstrip("/"),
                 "filename": file.get("name", ""),
                 "url": file["dlink"],
+                # The downloader re-mints a single file through this when the CDN
+                # answers it with the gate instead of the file.
+                "source": source,
             }
         )
         try:
@@ -186,42 +301,16 @@ def terabox(url: str) -> str | tuple[str, list[str]] | dict:
     if "/file/" in url:
         return url
 
-    params = {"q": url}
-    if ndus := (Config.TERABOX_NDUS or "").strip():
-        params["ndus"] = ndus
-
-    reason, retryable, retry_after = "unknown error", False, None
-    header_cookie = ""
-    response = None
-    with Session() as session:
-        for attempt in range(1, TERABOX_ATTEMPTS + 1):
-            response, header_cookie, reason, retryable, retry_after = terabox_read(
-                session, params, nocache=attempt > 1
-            )
-            if response:
-                break
-            if not retryable or attempt == TERABOX_ATTEMPTS:
-                break
-            delay = terabox_retry_delay(attempt, retry_after)
-            LOGGER.info(
-                f"Terabox: {reason}, retrying in {delay:.1f}s "
-                f"[{attempt}/{TERABOX_ATTEMPTS}]"
-            )
-            sleep(delay)
-
-    if not response:
-        raise DirectDownloadLinkException(f"ERROR: {reason}")
-
-    warning = response.get("warning", "")
-    files = [f for f in (response.get("files") or []) if f.get("dlink")]
+    response, files, header = _resolve_share(_share_params(url))
 
     # The gateway's own session wins: it is the one the dlinks were minted with.
     # Config.TERABOX_NDUS is only the fallback when the header is absent.
-    header = _build_header(response.get("download") or {}, header_cookie)
     if not any(line.startswith("Cookie:") for line in header):
-        LOGGER.warning(f"Terabox: no cookie for CDN; dlinks may 403. {warning}")
+        LOGGER.warning(
+            f"Terabox: no cookie for CDN; dlinks may 403. {response.get('warning', '')}"
+        )
 
-    contents, total_size = _collect_contents(files)
+    contents, total_size = _collect_contents(files, url)
     details = {
         "contents": contents,
         "title": response.get("title", ""),
