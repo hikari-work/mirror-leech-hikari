@@ -28,6 +28,19 @@ async def _gate_document(path: str) -> bool:
         return terabox_gate_body(await f.read(_GATE_MAX_BYTES))
 
 
+async def _gate_left_by_a_finished_download(path: str) -> bool:
+    """Whether a finished download is the gate document, and drop it if so.
+
+    Two ways the junk gets here: aria2 answered this fetch with it, or a run
+    that was interrupted after the same happened left it on disk. Both want the
+    file gone and re-fetched, never returned.
+    """
+    if not await _gate_document(path):
+        return False
+    await remove(path)
+    return True
+
+
 class DirectListener:
     def __init__(self, path, listener, a2c_opt, lazy=""):
         self.listener = listener
@@ -131,9 +144,12 @@ class DirectListener:
             # Finished by the run this one is resuming, and still on disk
             # because nothing swept it. Adding it again would only make aria2
             # rename the good copy out of the way -- ``--allow-overwrite`` and
-            # ``--auto-file-renaming`` between them.
-            LOGGER.info(f"Already downloaded, skipping: {target}")
-            return target
+            # ``--auto-file-renaming`` between them. Unless what it finished on
+            # was the anti-bot document: that is junk from a run that died before
+            # it could be looked at, and it falls through to a fetch.
+            if not await _gate_left_by_a_finished_download(target):
+                LOGGER.info(f"Already downloaded, skipping: {target}")
+                return target
         for attempt in range(_GATE_RETRIES + 1):
             try:
                 gid = await TorrentManager.aria2.addUri(
@@ -146,15 +162,11 @@ class DirectListener:
             file_path = await self._await_download(gid, target)
             if file_path is None:
                 return None
-            if not await _gate_document(file_path):
-                return file_path
             # A 200 carrying Terabox's anti-bot JSON: aria2 called it complete and
-            # the junk would be uploaded as the video. Re-mint and fetch again.
-            await remove(file_path)
-            LOGGER.warning(
-                f"Terabox: {filename} came back as the anti-bot gate; "
-                f"re-minting [{attempt + 1}/{_GATE_RETRIES}]"
-            )
+            # the junk would be uploaded as the video. Drop it, re-mint and fetch
+            # again.
+            if not await _gate_left_by_a_finished_download(file_path):
+                return file_path
             refreshed = None
             if source := content.get("source"):
                 if attempt < _GATE_RETRIES:
@@ -167,6 +179,12 @@ class DirectListener:
                 self._failed += 1
                 LOGGER.error(f"Unable to download {filename}: terabox need verify")
                 return None
+            # Logged only once a re-mint happened, so the count never reads past
+            # its own total on the last attempt.
+            LOGGER.warning(
+                f"Terabox: {filename} came back as the anti-bot gate; "
+                f"re-minted [{attempt + 1}/{_GATE_RETRIES}]"
+            )
             content["url"], header = refreshed
             a2c_opt["header"] = [*header, *(content.get("headers") or [])]
 

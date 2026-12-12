@@ -114,6 +114,32 @@ async def test_a_gated_file_is_fetched_again_from_a_re_minted_dlink(
     assert listener._failed == 0
 
 
+async def test_a_gate_left_by_an_interrupted_run_is_not_skipped(
+    engine, tmp_path, monkeypatch
+):
+    """Resume mode reads a file with no ``.aria2`` beside it as already delivered.
+
+    A run that died after aria2 finished on the gate leaves exactly that, so
+    skipping it on sight would upload the junk -- which is the same bug through
+    the other door.
+    """
+    wired = engine(GATE, b"real video bytes")
+    _inline_sync_to_async(monkeypatch)
+    _refresh_with(monkeypatch, ("https://cdn.test/fresh", ["Cookie: ndus=fresh"]))
+    listener = _listener(tmp_path)
+    listener._resume = True
+    (tmp_path / "a.mp4").write_bytes(GATE)
+
+    path = await listener._download_one(_entry())
+
+    assert path == str(tmp_path / "a.mp4")
+    assert [url for url, _ in wired.added] == [
+        "https://cdn.test/stale",
+        "https://cdn.test/fresh",
+    ]
+    assert Path(path).read_bytes() == b"real video bytes"
+
+
 async def test_a_gate_no_re_mint_can_clear_fails_the_file(
     engine, tmp_path, monkeypatch
 ):
