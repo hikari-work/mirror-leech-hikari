@@ -120,7 +120,6 @@ max-complexity = 10
 "bot/helper/telegram/button_build.py"                              = ["I001"]
 "bot/helper/telegram/filters.py"                                   = ["I001"]
 "bot/modules/__init__.py"                                                 = ["I001"]
-"bot/modules/bypass.py"                                                   = ["I001"]
 "bot/modules/cancel_task.py"                                              = ["E501", "I001"]
 "bot/modules/chat_permission.py"                                          = ["E501", "I001"]
 "bot/modules/exec.py"                                                     = ["E501", "E722", "I001"]

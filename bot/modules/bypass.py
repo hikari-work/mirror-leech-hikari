@@ -1,11 +1,11 @@
 from html import escape
 from re import sub as re_sub
+from time import monotonic
 
 from aiofiles import open as aiopen
-from aiofiles.os import remove, path as aiopath
+from aiofiles.os import path as aiopath
+from aiofiles.os import remove
 
-from ..helper.util.bot_utils import new_task, sync_to_async
-from ..helper.util.exceptions import DirectDownloadLinkException
 from ..helper.download.bypass_dispatcher import (
     bypass_scrape,
     is_scrape_target,
@@ -18,6 +18,8 @@ from ..helper.telegram.message_utils import (
     send_file,
     send_message,
 )
+from ..helper.util.bot_utils import new_task, sync_to_async
+from ..helper.util.exceptions import DirectDownloadLinkException
 
 _PAGE_TIMEOUT = 120
 # A shortlink often hides another shortlink, so the chain is walked to its end.
@@ -26,9 +28,14 @@ _PAGE_TIMEOUT = 120
 _MAX_BYPASS_HOPS = 10
 
 
-def _bypassed_text(target: str) -> str:
-    """The chat body answering a shortlink with the URL it resolved to."""
-    return f"<b>Bypassed</b>\n<code>{escape(target)}</code>"
+def _bypassed_text(source: str, target: str, seconds: float) -> str:
+    """The chat body answering a shortlink: where it came from, where it went,
+    and how long the walk took."""
+    return (
+        f"<b>Source:</b>\n{escape(source)}\n\n"
+        f"<b>Destination:</b>\n{escape(target)}\n\n"
+        f"<b>Duration:</b> {seconds:.0f}s"
+    )
 
 
 def _slug(title):
@@ -70,6 +77,7 @@ async def _resolve_shortlink(status, link):
     it failed on the first hop. ``done`` is False only when the chain ended at a
     thread the caller must keep working with.
     """
+    started = monotonic()
     if is_scrape_target(link):
         return link, False
 
@@ -83,7 +91,9 @@ async def _resolve_shortlink(status, link):
                 # Nothing was bypassed, so there is no partial result to show.
                 await edit_message(status, str(e))
                 return link, True
-            await edit_message(status, _bypassed_text(current))
+            await edit_message(
+                status, _bypassed_text(link, current, monotonic() - started)
+            )
             return current, True
 
         if target is None:
@@ -91,12 +101,16 @@ async def _resolve_shortlink(status, link):
             # here: with the URL before it, or with the input itself.
             if current == link:
                 return link, False
-            await edit_message(status, _bypassed_text(current))
+            await edit_message(
+                status, _bypassed_text(link, current, monotonic() - started)
+            )
             return current, True
         if is_scrape_target(target):
             return target, False
         if target in seen or len(seen) >= _MAX_BYPASS_HOPS:
-            await edit_message(status, _bypassed_text(target))
+            await edit_message(
+                status, _bypassed_text(link, target, monotonic() - started)
+            )
             return target, True
 
         seen.add(target)

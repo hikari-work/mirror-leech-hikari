@@ -227,6 +227,8 @@ async def test_chain_failure_shows_the_last_resolved_link(bypass_cmd):
     # The third hop failed, so answer with the second hop's target -- not the
     # first one, and not the error.
     assert "https://linkvertise.com/2/third" in body
+    # Source is what the user typed, not the hop the walk stopped on.
+    assert "<b>Source:</b>\nhttps://linkvertise.com/1/first" in body
     assert "https://ouo.io/second" not in body
     assert "Content Not Found" not in body
     stubs.bypass_scrape.assert_not_awaited()
@@ -316,4 +318,29 @@ async def test_plain_thread_url_skips_the_shortener(bypass_cmd):
     stubs.bypass_shortener.assert_not_called()
     stubs.bypass_scrape.assert_awaited_once_with(
         "https://semprot.com/threads/foo.1/", "1", "vidara.to"
+    )
+
+
+async def test_shortlink_answer_shows_source_destination_and_duration(
+    bypass_cmd, monkeypatch
+):
+    module, stubs = bypass_cmd
+    stubs.bypass_shortener.return_value = "https://mega.nz/file/abc#key"
+    # Two reads of the clock: entry, then the answer. Exactly 17s apart.
+    ticks = iter([100.0, 117.0])
+    # raising=False: on the pre-change module there is no `monotonic` bound in
+    # the command module at all, so this stays a plain assertion failure.
+    monkeypatch.setattr(module, "monotonic", lambda: next(ticks), raising=False)
+
+    await module.bypass_scrape_cmd(
+        MagicMock(),
+        _message("/bypass https://link-center.net/878797/1PkqF0ShcwwC"),
+    )
+
+    assert _shown(stubs.edit_message)[-1] == (
+        "<b>Source:</b>\n"
+        "https://link-center.net/878797/1PkqF0ShcwwC\n\n"
+        "<b>Destination:</b>\n"
+        "https://mega.nz/file/abc#key\n\n"
+        "<b>Duration:</b> 17s"
     )
