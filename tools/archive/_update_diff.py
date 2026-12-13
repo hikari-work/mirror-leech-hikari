@@ -9,6 +9,8 @@ source, drives both through the same eight scenarios and compares:
 
 1. **Subprocess calls** -- the `git init && ... && git reset --hard` shell string
    byte for byte, in order, and the new pip call against its exact argv.
+   The identity lines are normalised out: which author a commit carries is a
+   separate change, pinned by `tests/test_update_checkout_identity.py`.
 2. **Log lines** -- `(level, message)` pairs, the only trace a failed `git fetch`
    or a failed pip leaves.
 3. **Database calls** -- the `psycopg.connect` arguments and the `execute` SQL
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import re
 import subprocess
 import sys
 import tempfile
@@ -102,6 +105,19 @@ class _Conn:
 
 def _is_pip(call: Any) -> bool:
     return isinstance(call, list) and call[1:4] == ["-m", "pip", "install"]
+
+
+_IDENTITY = re.compile(r"git config (?:--global )?user\.(?:name|email) [^\s\\]+")
+
+
+def _without_identity(call: Any) -> Any:
+    """A git call with its `git config user.*` lines blanked out."""
+    if not isinstance(call, list):
+        return call
+    return [
+        _IDENTITY.sub("git config identity", part) if isinstance(part, str) else part
+        for part in call
+    ]
 
 
 def _fake_run(command: Any, **_kwargs: Any) -> SimpleNamespace:
@@ -268,8 +284,10 @@ def _problems(scenario: dict[str, Any], old: tuple, new: tuple) -> list[tuple]:
     new_calls, new_logs, new_connects, new_queries, new_outcome = new
     problems: list[tuple] = []
 
-    git_old = old_calls
-    git_new = [call for call in new_calls if not _is_pip(call)]
+    # The identity lines are normalised away: rewriting the author is the point
+    # of one change here, and it is pinned by tests/test_update_checkout_identity.py.
+    git_old = [_without_identity(call) for call in old_calls]
+    git_new = [_without_identity(call) for call in new_calls if not _is_pip(call)]
     if git_old != git_new:
         problems.append(("git calls", git_old, git_new))
 

@@ -15,6 +15,10 @@ from typing import Dict, Any
 from psycopg import connect as pg_connect
 from psycopg.rows import dict_row
 
+# Author of the throwaway commit and of anything `_bot_push` commits later.
+GIT_NAME = "Hikari"
+GIT_EMAIL = "119143489+hikari-work@users.noreply.github.com"
+
 
 def _setup_logging() -> None:
     if path.exists("log.txt"):
@@ -85,9 +89,12 @@ def update_checkout(repo: str, branch: str) -> None:
 
     reset = srun(
         [
+            # Identity is written locally, never with --global: update.py runs
+            # outside the container too, and --global would re-author every
+            # repository on the machine.
             f"git init -q \
-                     && git config --global user.email e.anastayyar@gmail.com \
-                     && git config --global user.name mltb \
+                     && git config user.name {GIT_NAME} \
+                     && git config user.email {GIT_EMAIL} \
                      && git add . \
                      && git commit -sm update -q \
                      && git remote add origin {repo} \
