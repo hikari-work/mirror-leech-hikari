@@ -46,11 +46,14 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = "update.py"
-# The commit `update.py` was refactored out of. Pinned rather than read from
-# `HEAD`: once the refactor is committed, `HEAD:update.py` is the new file and
-# the old side of this comparison would do nothing at all -- which reads as
-# "identical" for every scenario and as "caught" for every mutation.
-OLD_REV = "c2f700e2bebcda5a69fa20c262c7197df629a04f"
+# The commit `update.py` was refactored out of -- the last one carrying the
+# module-level program, which the refactor replaced. Pinned rather than read
+# from `HEAD`: once the refactor is committed, `HEAD:update.py` is the new file
+# and the old side of this comparison would do nothing at all -- which reads as
+# "identical" for every scenario and as "caught" for every mutation. This one
+# is a merge commit that no rewrite of the fork's own commits touches, so
+# re-authoring them cannot orphan the pin.
+OLD_REV = "7176605064d4a1a97f3b3c692cb69819c9fbca81"
 
 PIP_ARGV = [
     sys.executable,
