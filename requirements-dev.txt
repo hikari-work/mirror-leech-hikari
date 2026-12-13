@@ -4,5 +4,7 @@ pytest-asyncio>=1.4.1.post1
 httpx>=0.28.1
 
 # Type checking. Config lives in pyproject.toml, the debt ledger in
-# pyrefly-baseline.json.
-pyrefly>=1.4.1
+# pyrefly-baseline.json. Pinned to the version used locally, like ruff in the CI
+# lint job: an unpinned checker turns CI red on its own release schedule, with
+# no code change to explain the finding.
+pyrefly==1.4.1
