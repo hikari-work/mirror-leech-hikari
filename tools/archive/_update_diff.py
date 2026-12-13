@@ -50,7 +50,7 @@ TARGET = "update.py"
 # `HEAD`: once the refactor is committed, `HEAD:update.py` is the new file and
 # the old side of this comparison would do nothing at all -- which reads as
 # "identical" for every scenario and as "caught" for every mutation.
-OLD_REV = "798cfabf80d9e48aa13080eb3db2081d99103faa"
+OLD_REV = "c2f700e2bebcda5a69fa20c262c7197df629a04f"
 
 PIP_ARGV = [
     sys.executable,
