@@ -17,6 +17,7 @@ from . import (
     doodstream,  # noqa: F401
     erome,  # noqa: F401
     filehosts,  # noqa: F401
+    filester,  # noqa: F401
     gofile,  # noqa: F401
     imgbb,  # noqa: F401
     kpop,  # noqa: F401

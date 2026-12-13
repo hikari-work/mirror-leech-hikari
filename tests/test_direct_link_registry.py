@@ -268,6 +268,13 @@ EXPECTED.update({
     "ibb.co": "imgbb",
     "imgbb.com": "imgbb",
 })
+# filester (order=95) is newer than the chain, like the hosts above.
+EXPECTED.update({
+    "filester.me": "filester",
+    "filester.si": "filester",
+    "filester.gg": "filester",
+    "filester.sh": "filester",
+})
 
 # Checked after every domain and predicate in the old chain, and answered with
 # "ERROR: R.I.P <domain>" rather than a handler.
@@ -472,6 +479,9 @@ CHAIN_ORDER.append("kpop")
 CHAIN_ORDER.append("x_post")
 CHAIN_ORDER.append("instagram_post")
 CHAIN_ORDER.append("tiktok_post")
+# filester (order=95) sits last, so its four domains cannot shadow a branch the
+# old chain already claimed.
+CHAIN_ORDER.append("filester")
 
 
 def test_dispatch_order_matches_the_old_chain(dlg):
