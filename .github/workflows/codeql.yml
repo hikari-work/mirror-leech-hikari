@@ -36,7 +36,7 @@ jobs:
       # Python tidak perlu dikompilasi, jadi tanpa langkah build: CodeQL cukup
       # mengurai sumbernya. Dependency juga tidak perlu dipasang.
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: python
           # `security-and-quality` lebih luas dari default `security`; turunkan ke
@@ -44,6 +44,6 @@ jobs:
           queries: security-and-quality
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:python"
