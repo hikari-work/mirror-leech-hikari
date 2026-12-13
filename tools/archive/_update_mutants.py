@@ -89,6 +89,13 @@ MUTANTS = [
         "    stored_overrides(config_file, bot_token)\n",
         "",
     ),
+    ("the database name is not passed", "dbname=database_name, ", ""),
+    (
+        "the stored row is read from another column",
+        "SELECT data FROM settings_config WHERE bot_id = %s",
+        "SELECT config FROM settings_config WHERE bot_id = %s",
+    ),
+    ("the stored row is looked up under the wrong id", "(bot_id,)", "(bot_token,)"),
     (
         "the missing BOT_TOKEN no longer stops the start",
         NO_TOKEN_GUARD,

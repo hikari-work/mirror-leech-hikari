@@ -11,7 +11,11 @@ source, drives both through the same eight scenarios and compares:
    byte for byte, in order, and the new pip call against its exact argv.
 2. **Log lines** -- `(level, message)` pairs, the only trace a failed `git fetch`
    or a failed pip leaves.
-3. **Outcome** -- `None`, or the exception each side ended with. The
+3. **Database calls** -- the `psycopg.connect` arguments and the `execute` SQL
+   with its parameters, which is everything `stored_overrides` does with the
+   row. Without them a stray `dbname=` or a different SELECT is invisible: the
+   calls still happen, and in the same order.
+4. **Outcome** -- `None`, or the exception each side ended with. The
    `BOT_TOKEN` guard's `SystemExit(1)` and a raised pip failure land here.
 
 Both sides are exec'd into a cage: `subprocess.run`, `psycopg.connect` and
@@ -19,7 +23,8 @@ Both sides are exec'd into a cage: `subprocess.run`, `psycopg.connect` and
 because the module binds its collaborators at import time. The old side runs at
 exec time (its program is module level); the new side runs `main()`.
 
-Run from the repo root, before committing: `python tools/archive/_update_diff.py`
+Run from the repo root: `python tools/archive/_update_diff.py`. The old side comes
+from `OLD_REV`, so this keeps working after the refactor is committed.
 """
 
 from __future__ import annotations
@@ -38,6 +43,11 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = "update.py"
+# The commit `update.py` was refactored out of. Pinned rather than read from
+# `HEAD`: once the refactor is committed, `HEAD:update.py` is the new file and
+# the old side of this comparison would do nothing at all -- which reads as
+# "identical" for every scenario and as "caught" for every mutation.
+OLD_REV = "798cfabf80d9e48aa13080eb3db2081d99103faa"
 
 PIP_ARGV = [
     sys.executable,
@@ -70,6 +80,8 @@ CONFIG_REPO = "https://config.invalid/x.git"
 _STATE: dict[str, Any] = {}
 _CALLS: list[Any] = []
 _RECORDS: list[tuple[str, str]] = []
+_CONNECTS: list[Any] = []
+_QUERIES: list[Any] = []
 
 
 class _Conn:
@@ -77,7 +89,8 @@ class _Conn:
         self.row_factory = None
         self._row = row
 
-    def execute(self, *_a: Any, **_k: Any) -> _Conn:
+    def execute(self, *args: Any, **kwargs: Any) -> _Conn:
+        _QUERIES.append((args, kwargs))
         return self
 
     def fetchone(self) -> Any:
@@ -98,7 +111,8 @@ def _fake_run(command: Any, **_kwargs: Any) -> SimpleNamespace:
     return SimpleNamespace(returncode=_STATE["git_rc"])
 
 
-def _fake_connect(*_a: Any, **_k: Any) -> _Conn:
+def _fake_connect(*args: Any, **kwargs: Any) -> _Conn:
+    _CONNECTS.append((args, kwargs))
     if _STATE["db"] == "raise":
         raise RuntimeError("boom")
     stored = {"UPSTREAM_REPO": STORED_REPO, "UPSTREAM_BRANCH": STORED_BRANCH}
@@ -131,11 +145,13 @@ def _drive(source: str, name: str, drive: str) -> Any:
 
 
 def run(source: str, name: str, scenario: dict[str, Any], drive: str):
-    """Exec *source* inside the cage; return `(calls, logs, outcome)`."""
+    """Exec *source* in the cage; `(calls, logs, connects, queries, outcome)`."""
     _STATE.clear()
     _STATE.update(scenario)
     _CALLS.clear()
     _RECORDS.clear()
+    _CONNECTS.clear()
+    _QUERIES.clear()
 
     root = logging.getLogger()
     saved_handlers, saved_level = root.handlers[:], root.level
@@ -159,7 +175,7 @@ def run(source: str, name: str, scenario: dict[str, Any], drive: str):
         subprocess.run, psycopg.connect, importlib.import_module = real
         root.handlers, root.level = saved_handlers, saved_level
 
-    return _CALLS[:], _RECORDS[:], outcome
+    return _CALLS[:], _RECORDS[:], _CONNECTS[:], _QUERIES[:], outcome
 
 
 def _scenarios() -> list[tuple[str, dict[str, Any]]]:
@@ -248,8 +264,8 @@ def _scenarios() -> list[tuple[str, dict[str, Any]]]:
 
 def _problems(scenario: dict[str, Any], old: tuple, new: tuple) -> list[tuple]:
     """Every difference between the two sides for one scenario."""
-    old_calls, old_logs, old_outcome = old
-    new_calls, new_logs, new_outcome = new
+    old_calls, old_logs, old_connects, old_queries, old_outcome = old
+    new_calls, new_logs, new_connects, new_queries, new_outcome = new
     problems: list[tuple] = []
 
     git_old = old_calls
@@ -268,6 +284,11 @@ def _problems(scenario: dict[str, Any], old: tuple, new: tuple) -> list[tuple]:
         if _is_pip(call) and call != PIP_ARGV:
             problems.append(("pip argv", PIP_ARGV, call))
 
+    if old_connects != new_connects:
+        problems.append(("database connects", old_connects, new_connects))
+    if old_queries != new_queries:
+        problems.append(("database queries", old_queries, new_queries))
+
     pip_logs = [msg for _lvl, msg in new_logs if msg in PIP_LOGS]
     rest = [(lvl, msg) for lvl, msg in new_logs if msg not in PIP_LOGS]
     if rest != old_logs:
@@ -282,7 +303,7 @@ def _problems(scenario: dict[str, Any], old: tuple, new: tuple) -> list[tuple]:
 
 def main() -> int:
     old_source = subprocess.run(
-        ["git", "show", f"HEAD:{TARGET}"],
+        ["git", "show", f"{OLD_REV}:{TARGET}"],
         cwd=ROOT,
         capture_output=True,
         text=True,
