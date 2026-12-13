@@ -7,4 +7,4 @@ httpx>=0.29.0
 # pyrefly-baseline.json. Pinned to the version used locally, like ruff in the CI
 # lint job: an unpinned checker turns CI red on its own release schedule, with
 # no code change to explain the finding.
-pyrefly==1.4.1
+pyrefly==1.5.3
