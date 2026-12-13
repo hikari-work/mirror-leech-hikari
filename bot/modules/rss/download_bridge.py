@@ -102,8 +102,10 @@ async def start_rss_download(
         )
         return
 
+    # `send_rich_message`, which `send_rss` forwards, is typed `Message | None`;
+    # no message means nothing was sent, so there is nothing to replay.
     msg = await send_rss(cmd_text, rss_chat_id, rss_topic_id)
-    if isinstance(msg, str):
+    if msg is None or isinstance(msg, str):
         LOGGER.error(f"RSS: Failed to send to RSS_CHAT: {msg}")
         return
 
