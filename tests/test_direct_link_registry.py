@@ -68,8 +68,6 @@ def dlg(monkeypatch):
     help_messages_mod = ModuleType("bot.helper.util.help_messages")
     help_messages_mod.PASSWORD_ERROR_MESSAGE = "{}"
 
-    # The real regex, copied from bot/helper/util/links_utils.py, so the
-    # is_share_link predicate is exercised for real rather than stubbed off.
     links_utils_mod = ModuleType("bot.helper.util.links_utils")
 
     def _is_share_link(url):
@@ -87,8 +85,6 @@ def dlg(monkeypatch):
     status_utils_mod = ModuleType("bot.helper.util.status_utils")
     status_utils_mod.speed_string_to_bytes = lambda value: 0
 
-    # The real gateway/proxy-pool helpers live in bot/helper/net and bind
-    # Config at import time; this stub package lets them load from disk.
     net_pkg = ModuleType("bot.helper.net")
     net_pkg.__path__ = [
         str(project_root / "bot" / "helper" / "net")
@@ -124,22 +120,15 @@ def dlg(monkeypatch):
     base = "bot.helper.download.direct_link_generators"
     for name in [m for m in sys.modules if m.startswith(base)]:
         sys.modules.pop(name, None)
-    # the real gateway helper binds Config at import time; drop any copy an
-    # earlier test left in sys.modules so it binds this fixture's stub
     sys.modules.pop("bot.helper.net.gateway", None)
     return importlib.import_module(base)
 
 
-# Domain -> handler function name, as the old if/elif chain resolved it.
-# Order below follows the chain top to bottom.
 EXPECTED: dict[str, str] = {
     "yadi.sk": "yandex_disk",
     "disk.yandex.com": "yandex_disk",
     "disk.yandex.ru": "yandex_disk",
     "buzzheavier.com": "buzzheavier",
-    # Three entries the old chain listed without a TLD, so they matched any
-    # TLD the host happened to use. Both the bare form and a concrete host
-    # are pinned.
     "devuploads": "devuploads",
     "devuploads.com": "devuploads",
     "lulacloud.com": "lulacloud",
@@ -174,9 +163,6 @@ EXPECTED: dict[str, str] = {
     "swisstransfer.com": "swisstransfer",
     "akmfiles.com": "akmfiles",
     "akmfls.xyz": "akmfiles",
-    # doods -- the gateway-backed handler in hosts/doodstream.py replaced the
-    # page scraper this chain dispatched to, and playmogo is the canonical host
-    # every mirror redirects to.
     "playmogo.com": "doodstream",
     "dood.watch": "doodstream",
     "doodstream.com": "doodstream",
@@ -201,7 +187,6 @@ EXPECTED: dict[str, str] = {
     "ds2video.com": "doodstream",
     "do0od.com": "doodstream",
     "d000d.com": "doodstream",
-    # streamtape
     "streamtape.com": "streamtape",
     "streamtape.cc": "streamtape",
     "streamtape.net": "streamtape",
@@ -222,7 +207,6 @@ EXPECTED: dict[str, str] = {
     "watchadsontape.com": "streamtape",
     "wetransfer.com": "wetransfer",
     "we.tl": "wetransfer",
-    # terabox
     "terabox.com": "terabox",
     "nephobox.com": "terabox",
     "4funbox.com": "terabox",
@@ -240,7 +224,6 @@ EXPECTED: dict[str, str] = {
     "teraboxshare.com": "terabox",
     "terafileshare.com": "terabox",
     "terabox.club": "terabox",
-    # filelions & streamwish
     "filelions.co": "filelions_and_streamwish",
     "filelions.site": "filelions_and_streamwish",
     "filelions.live": "filelions_and_streamwish",
@@ -255,20 +238,17 @@ EXPECTED: dict[str, str] = {
     "kissmovies.net": "filelions_and_streamwish",
     "streamhub.ink": "streamhub",
     "streamhub.to": "streamhub",
-    # linkbox
     "linkbox.to": "linkBox",
     "lbx.to": "linkBox",
     "teltobx.net": "linkBox",
     "telbx.net": "linkBox",
     "linkbox.cloud": "linkBox",
 }
-# imgbb (new, not from old chain)
 EXPECTED.update({
     "ibb.co.com": "imgbb",
     "ibb.co": "imgbb",
     "imgbb.com": "imgbb",
 })
-# filester (order=95) is newer than the chain, like the hosts above.
 EXPECTED.update({
     "filester.me": "filester",
     "filester.si": "filester",
@@ -276,8 +256,6 @@ EXPECTED.update({
     "filester.sh": "filester",
 })
 
-# Checked after every domain and predicate in the old chain, and answered with
-# "ERROR: R.I.P <domain>" rather than a handler.
 DEAD_DOMAINS = [
     "anonfiles.com",
     "zippyshare.com",
@@ -328,11 +306,9 @@ def test_dead_domains_still_rest_in_peace(dlg, domain):
 @pytest.mark.parametrize(
     ("link", "handler"),
     [
-        # vidoy and mega were predicate checks sitting between domain checks
         ("https://vidoy.me/abc123", "vidoy"),
         ("https://mega.nz/folder/AbCd1234#key", "mega"),
         ("https://mega.co.nz/file/AbCd1234#key", "mega"),
-        # share links: filepress and the sharer family share one predicate
         ("https://filepress.top/file/abc", "share_link"),
         ("https://gdflix.dad/file/abc", "share_link"),
         ("https://appdrive.info/file/abc", "share_link"),
@@ -365,8 +341,6 @@ def test_generator_reports_unknown_domain(dlg):
 
 
 def test_generator_asks_the_gateway_for_unknown_hosts(dlg, monkeypatch):
-    # No local domain list decides this: a host with no handler is handed to the
-    # gateway, and its None answer is what raises the "no direct link" error.
     asked = []
     monkeypatch.setattr(
         dlg, "bypass_shortener", lambda link: asked.append(link) or None
@@ -413,8 +387,6 @@ def test_registry_covers_every_handler(dlg):
     }
 
 
-# The branches of the old if/elif chain, top to bottom. filepress/sharer_scraper
-# were one branch (chosen inline by hostname) and are registered as share_link.
 CHAIN_ORDER = [
     "yandex_disk",
     "buzzheavier",
@@ -458,29 +430,16 @@ CHAIN_ORDER = [
     "linkBox",
     "share_link",
 ]
-# vidara (order=37) sits between mega (36) and filelions (38)
 CHAIN_ORDER.insert(CHAIN_ORDER.index("mega") + 1, "vidara")
-# imgbb (order=42) appended after all old-chain entries
 CHAIN_ORDER.append("imgbb")
 CHAIN_ORDER.append("bunkr")
-# seedbox (order=44) matches on the hosts named in Config, so it is registered
-# as a predicate too -- and last of the old chain, which is where its order sits.
 CHAIN_ORDER.append("seedbox")
-# erome (order=45) is newer than the chain; its host predicate sits after the
-# chain's entries so it never shadows one of them.
 CHAIN_ORDER.append("erome")
-# shyav (order=90) and kpop (order=91) are newer than the chain and are
-# registered after it, which is what keeps them from shadowing a domain the old
-# chain already claimed.
 CHAIN_ORDER.append("shyav")
 CHAIN_ORDER.append("kpop")
-# x/instagram/tiktok (order=92-94) sit after them, for the same reason: the
-# social hosts claim their own domains and nothing in the old chain does.
 CHAIN_ORDER.append("x_post")
 CHAIN_ORDER.append("instagram_post")
 CHAIN_ORDER.append("tiktok_post")
-# filester (order=95) sits last, so its four domains cannot shadow a branch the
-# old chain already claimed.
 CHAIN_ORDER.append("filester")
 
 
@@ -495,15 +454,14 @@ def test_dispatch_order_matches_the_old_chain(dlg):
 @pytest.mark.parametrize(
     ("link", "handler"),
     [
-        # each of these matches two branches; the earlier one has to win
-        ("https://racaty.mediafire.com/file/x", "mediafire"),  # #8 beats #15
-        ("https://filepress.terabox.com/s/1", "terabox"),  # #35 beats #41
-        ("https://gdflix.gofile.io/d/x", "gofile"),  # #20 beats #41
-        ("https://1drv.ms.mediafire.com/file/x", "mediafire"),  # #8 beats #13
-        ("https://devuploads.gofile.io/d/x", "devuploads"),  # #3 beats #20
-        ("https://uploadhaven.terabox.com/s/1", "uploadhaven"),  # #5 beats #35
-        ("https://terabox.com.vidoy.me/x", "terabox"),  # #35 beats #36
-        ("https://uptobox.com.gofile.io/d/x", "gofile"),  # live beats R.I.P
+        ("https://racaty.mediafire.com/file/x", "mediafire"),
+        ("https://filepress.terabox.com/s/1", "terabox"),
+        ("https://gdflix.gofile.io/d/x", "gofile"),
+        ("https://1drv.ms.mediafire.com/file/x", "mediafire"),
+        ("https://devuploads.gofile.io/d/x", "devuploads"),
+        ("https://uploadhaven.terabox.com/s/1", "uploadhaven"),
+        ("https://terabox.com.vidoy.me/x", "terabox"),
+        ("https://uptobox.com.gofile.io/d/x", "gofile"),
     ],
 )
 def test_first_matching_branch_wins(dlg, link, handler):

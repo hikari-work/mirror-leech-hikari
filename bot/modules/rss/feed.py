@@ -62,7 +62,7 @@ async def fetch_text(link: str, retries: int = 0) -> str:
             ) as client:
                 res = await client.get(link)
             return res.text
-        except BaseException:  # the bare `except:` this replaces, spelled out
+        except BaseException:
             tries += 1
             if tries > retries:
                 raise

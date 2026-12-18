@@ -54,16 +54,12 @@ async def dbm(monkeypatch):
     await manager.disconnect()
 
 
-# ── settings: merge vs replace, and per-bot isolation ─────────────────
-
-
 async def test_update_config_merges_but_replace_config_replaces(dbm):
     await dbm.update_config({"A": 1}, bot_id=dbm._bot)
     await dbm.update_config({"B": 2}, bot_id=dbm._bot)
     assert await dbm.read_config(dbm._bot) == {"A": 1, "B": 2}
 
     await dbm.replace_config({"C": 3}, bot_id=dbm._bot)
-    # the whole document is gone, not just overlaid
     assert await dbm.read_config(dbm._bot) == {"C": 3}
 
 
@@ -76,19 +72,14 @@ async def test_one_bots_settings_never_leak_into_another(dbm):
     assert await dbm.read_config(other) is None
 
 
-# ── users: global across bots, replaced wholesale ─────────────────────
-
-
 async def test_users_table_is_shared_and_replace_wholesale(dbm):
-    uid = -int(uuid4().hex[:8], 16)  # a realistic negative telegram id
+    uid = -int(uuid4().hex[:8], 16)
 
     await dbm.save_user_row(uid, {"THUMBNAIL": "a", "AS_DOCUMENT": True})
     await dbm.save_user_row(uid, {"AS_DOCUMENT": False})
 
     rows = dict(await dbm.read_user_rows())
-    # the first record's fields did not survive the second write
     assert rows[uid] == {"AS_DOCUMENT": False}
-    # ... and the write happened with no bot scope at all
     await dbm.update_config({"A": 1}, bot_id=dbm._bot)
     assert dict(await dbm.read_user_rows())[uid] == {"AS_DOCUMENT": False}
 
@@ -103,20 +94,13 @@ async def test_copy_presets_live_in_rows_not_the_users_doc(dbm):
     await dbm.update_user_data(uid)
 
     try:
-        # the jsonb document no longer carries the preset key ...
         assert dict(await dbm.read_user_rows())[uid] == {"AS_DOCUMENT": True}
-        # ... and the preset rows round-trip with the tokens the user typed
         presets = await dbm.read_copy_presets_all()
         assert presets.get(uid) == {
             "anime": ["pm", "@updates", "-1001501001|2"],
             "empty": [],
         }
 
-        # A second save replaces the set rather than adding to it: "anime" loses
-        # a destination and "empty" is dropped. This is the ordering the two
-        # inserts have to get right -- parents before children -- against a
-        # server that enforces the foreign key, and the delete has to clear the
-        # old destination rows before their replacements arrive.
         user_data[uid]["COPY_PRESETS"] = {"anime": ["pm"]}
         await dbm.update_user_data(uid)
 
@@ -125,23 +109,16 @@ async def test_copy_presets_live_in_rows_not_the_users_doc(dbm):
         del user_data[uid]
 
 
-# ── user-document blobs ───────────────────────────────────────────────
-
-
 async def test_user_doc_blob_round_trip(dbm, tmp_path):
     uid = -int(uuid4().hex[:8], 16)
     doc = tmp_path / "5.jpg"
     doc.write_bytes(b"pixels")
 
     await dbm.update_user_doc(uid, "THUMBNAIL", path=str(doc))
-    # the name is namespaced by the (real) bot id, but keyed under the user
     assert await dbm.get_blob(f"users/{uid}/THUMBNAIL") == b"pixels"
 
     await dbm.update_user_doc(uid, "THUMBNAIL")
     assert await dbm.get_blob(f"users/{uid}/THUMBNAIL") is None
-
-
-# ── blobs: one revision per name, prefix listing ──────────────────────
 
 
 async def test_blob_save_is_one_revision_and_delete_removes_it(dbm):
@@ -159,7 +136,6 @@ async def test_blob_list_is_scoped_to_prefix_and_namespace(dbm):
     await dbm.save_blob("thumb/2.jpg", b"b", bot_id=dbm._bot)
     await dbm.save_blob("other/1.jpg", b"c", bot_id=dbm._bot)
 
-    # the returned names have the bot namespace stripped
     assert await dbm.list_blobs(bot_id=dbm._bot) == [
         "other/1.jpg",
         "thumb/1.jpg",
@@ -176,24 +152,17 @@ async def test_a_blob_of_another_bot_is_invisible(dbm):
     assert await dbm.list_blobs(bot_id=other) == []
 
 
-# ── incomplete tasks: grouped once, then forgotten ────────────────────
-
-
 async def test_incomplete_tasks_group_by_chat_then_are_forgotten(dbm):
     await dbm.add_incomplete_task(-100, "link-a", "tag")
     await dbm.add_incomplete_task(-100, "link-b", "tag")
-    await dbm.add_incomplete_task(-100, "link-a", "tag")  # duplicate, no-op
+    await dbm.add_incomplete_task(-100, "link-a", "tag")
     await dbm.add_incomplete_task(-200, "link-c", "other")
 
     assert await dbm.get_incomplete_tasks() == {
         -100: {"tag": ["link-a", "link-b"]},
         -200: {"other": ["link-c"]},
     }
-    # the notifier runs once per restart: a second read is empty
     assert await dbm.get_incomplete_tasks() == {}
-
-
-# ── copy records: shaping and the per-user prune ──────────────────────
 
 
 async def test_copy_records_round_trip_is_shaped_like_the_old_documents(dbm):
@@ -207,23 +176,19 @@ async def test_copy_records_round_trip_is_shaped_like_the_old_documents(dbm):
         ]},
     ]
     await dbm.save_copy_record(-1001, 7, 42, "a folder", album)
-    # a unit with neither coordinates nor media is legitimate on the edge
     await dbm.save_copy_record(-1001, 8, 42, "sparse", [{"mode": "single"}])
 
-    # the album replays with its units and media in the recorded seq/idx order
     (doc,) = await dbm.find_copy_records(7)
     assert doc["_id"] == "-1001:7"
     assert (doc["cid"], doc["mid"], doc["user"], doc["name"]) == (-1001, 7, 42,
                                                                   "a folder")
     assert isinstance(doc["at"], int)
     assert doc["units"] == album
-    # a stored unit with no media rows is normalised to an empty media list
     (sparse,) = await dbm.find_copy_records(8)
     assert sparse["units"] == [{"mode": "single", "media": []}]
 
-    # and the flattening really happened: rows, not a jsonb blob
-    assert await _count(dbm, "copy_units", dbm._bot) == 3  # 2 album + 1 sparse
-    assert await _count(dbm, "copy_unit_media", dbm._bot) == 3  # all on the album
+    assert await _count(dbm, "copy_units", dbm._bot) == 3
+    assert await _count(dbm, "copy_unit_media", dbm._bot) == 3
 
 
 async def _count(dbm: DbManager, table: str, bot: str) -> int:
@@ -241,15 +206,12 @@ async def test_the_prune_is_per_user_and_spares_others(dbm):
     for mid in range(1, MAX_TASK_RECORDS + 5):
         await dbm.save_copy_record(-1001, mid, 42, f"bulk {mid}", [])
 
-    # user 42 is trimmed to their newest MAX_TASK_RECORDS ...
     rows = await dbm._fetchall(
         "SELECT user_id FROM copy_tasks WHERE bot_id = %s", (dbm._bot,)
     )
     counts = Counter(row["user_id"] for row in rows)
     assert counts[42] == MAX_TASK_RECORDS
-    # ... while the flood never touched user 43's single record
     assert counts[other_user] == 1
-    # their record -- the only one with mid 0 -- is still findable
     assert [d["user"] for d in await dbm.find_copy_records(0)] == [other_user]
 
 
@@ -277,15 +239,9 @@ async def test_a_pruned_album_takes_its_units_and_media_with_it(dbm):
             ],
         )
 
-    # mid 0 was the oldest, so the save of the last mid pruned it
     assert await dbm.find_copy_records(0) == []
-    # 2 units and 2 media rows per album survived, and not one row more: the
-    # pruned album's four child rows went with it
     assert await _count(dbm, "copy_units", dbm._bot) == MAX_TASK_RECORDS * 2
     assert await _count(dbm, "copy_unit_media", dbm._bot) == MAX_TASK_RECORDS * 2
-
-
-# ── rss: every subscriber's feeds in one write ────────────────────────
 
 
 async def test_rss_update_all_writes_and_then_updates_every_user(dbm):
@@ -311,13 +267,10 @@ async def test_rss_update_all_writes_and_then_updates_every_user(dbm):
 
     rows = dict(await dbm.read_rss_rows(dbm._bot))
     assert rows[2] == {"https://b/rss": {"title": "renamed"}}
-    # Replaced in place: a second row for user 2 would have been collapsed by
-    # the dict above, and the primary key would not have caught it here -- the
-    # bot id is part of that key, and every run of this test brings a new one.
     assert await _count_where(
         dbm, "rss", "bot_id = %s AND user_id = %s", (dbm._bot, 2)
     ) == 1
-    rss_dict.clear()  # shared with the rest of the session, like user_data
+    rss_dict.clear()
 
 
 async def _count_where(dbm: DbManager, table: str, where: str, params) -> int:
@@ -452,9 +405,6 @@ async def test_the_copy_lookup_index_is_really_installed(dbm):
     )
     assert index["name"] == "copy_tasks_bot_mid_idx"
 
-    # one row per key column, in the order the index declares them --
-    # ``pg_get_indexdef`` rather than the ``indkey`` vector, whose ``= ANY``
-    # silently matches only the first entry.
     columns = await dbm._fetchall(
         """
         SELECT pg_get_indexdef(i.indexrelid, k, true) AS column
@@ -471,9 +421,6 @@ async def test_disconnect_after_connect_returns_to_noop(dbm):
     assert not dbm.is_connected
     await dbm.save_blob("a", b"b", bot_id=dbm._bot)
     assert await dbm.get_blob("a", bot_id=dbm._bot) is None
-
-
-# ── the two tables a restart reads ────────────────────────────────────
 
 
 async def test_an_active_task_survives_the_reconnection_it_exists_for(dbm) -> None:
@@ -552,7 +499,6 @@ async def test_uploaded_files_come_back_in_the_order_they_were_sent(dbm) -> None
 
     rows = await dbm.get_uploaded_files(42)
 
-    # by send order, not by name: b went out first
     assert [row["relpath"] for row in rows] == ["album/b.mkv", "album/a.mkv"]
     assert [row["seq"] for row in rows] == [1, 2]
 
@@ -568,8 +514,6 @@ async def test_the_files_an_album_absorbed_are_re_pointed_at_the_album(dbm) -> N
 
     await dbm.rewrite_uploaded_album(
         42,
-        # a list, not a set: the two conditions go into the statement in this
-        # order, and a set would hand them over in an arbitrary one
         [(-100, 10), (-100, 11)],
         -100,
         99,
@@ -608,8 +552,6 @@ async def test_clearing_one_task_leaves_the_others_alone(dbm) -> None:
     assert [row["relpath"] for row in await dbm.get_uploaded_files(43)] == ["b.mkv"]
 
 
-# ── two tasks writing at the same time ────────────────────────────────
-
 _INSERT_TASK = """
     INSERT INTO copy_tasks (bot_id, cid, mid, user_id, name, at)
     VALUES (%s, %s, %s, %s, %s, %s)
@@ -637,8 +579,6 @@ async def test_two_transactions_at_once_stay_separate(dbm):
                     _INSERT_TASK, (dbm._bot, -1001, 900, 42, "doomed", 1)
                 )
                 first_has_written.set()
-                # held open on purpose: the second transaction runs entirely
-                # inside this one's lifetime
                 await second_has_committed.wait()
                 raise RuntimeError("this task failed halfway")
         except RuntimeError:
@@ -660,5 +600,5 @@ async def test_two_transactions_at_once_stay_separate(dbm):
             "SELECT mid FROM copy_tasks WHERE bot_id = %s", (dbm._bot,)
         )
     }
-    assert 901 in stored  # the task that finished has its row
-    assert 900 not in stored  # the one that failed does not
+    assert 901 in stored
+    assert 900 not in stored

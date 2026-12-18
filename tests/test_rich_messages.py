@@ -26,8 +26,6 @@ from bot.helper.telegram.button_build import ButtonMaker
 from bot.helper.util.status_utils import MirrorStatus
 from bot.modules import cancel_task, file_selector, force_start
 
-# ── the conversion layer ────────────────────────────────────────────
-
 
 def test_a_newline_becomes_the_break_rich_html_understands():
     assert mu.rich_html("first\nsecond") == "first<br>second"
@@ -106,9 +104,6 @@ async def test_edit_message_accepts_a_ready_made_rich_message():
     assert message.calls[0]["rich_message"] is rich
 
 
-# ── reading a message back ──────────────────────────────────────────
-
-
 def _rich(blocks):
     return SimpleNamespace(
         text=None, caption=None, rich_message=SimpleNamespace(blocks=blocks)
@@ -145,9 +140,6 @@ def test_a_caption_is_the_last_resort():
     assert mu.message_text(message) == "a caption"
 
 
-# ── button styles ───────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
@@ -182,9 +174,6 @@ def test_a_url_button_carries_its_style_too():
     maker.url_button("Open", "https://example.invalid", style="green")
 
     assert maker.build_menu().inline_keyboard[0][0].style is ButtonStyle.SUCCESS
-
-
-# ── the buttons inside a status line ────────────────────────────────
 
 
 class _StatusTask:
@@ -290,9 +279,6 @@ async def test_an_upload_offers_no_queue_buttons(status_page, monkeypatch):
     msg, _ = await su.get_readable_message(1, False, status="All")
 
     assert "data='force" not in msg
-
-
-# ── the callbacks behind those buttons ──────────────────────────────
 
 
 class _Query:
@@ -466,8 +452,6 @@ async def test_force_up_starts_a_queued_upload(callback_world):
     await force_start.remove_from_queue_callback.__wrapped__(None, query)
 
     assert task.listener.force_upload is True
-    # the "run" branch, which is the fallback for every other word, sets this
-    # too; fu must not take it
     assert task.listener.force_download is False
     assert query.answers == [("Task have been force started to upload!", True)]
 
@@ -520,9 +504,6 @@ def test_the_button_style_accepts_the_enum_itself():
     assert button_build._button_style(ButtonStyle.SUCCESS) is ButtonStyle.SUCCESS
 
 
-# ── the file-selection menu ─────────────────────────────────────────
-
-
 def test_the_selection_menu_closes_through_its_own_callback(monkeypatch):
     monkeypatch.setattr(bot_utils.Config, "WEB_PINCODE", False)
     monkeypatch.setattr(bot_utils.Config, "BASE_URL", "https://example.invalid")
@@ -560,7 +541,7 @@ class _SelectTask:
 
 async def test_select_answers_on_a_finished_task(callback_world):
     class Finished(_SelectTask):
-        def status(self):  # a plain method: no download stage left
+        def status(self):
             return MirrorStatus.STATUS_UPLOAD
 
     callback_world.task = Finished()

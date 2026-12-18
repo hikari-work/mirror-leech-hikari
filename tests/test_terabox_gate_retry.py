@@ -107,8 +107,6 @@ async def test_a_gated_file_is_fetched_again_from_a_re_minted_dlink(
         "https://cdn.test/stale",
         "https://cdn.test/fresh",
     ]
-    # The re-mint replaces the header wholesale: the old cookie cannot fetch the
-    # new dlink, and two Cookie lines would let aria2 send the wrong one.
     assert wired.added[1][1]["header"] == ["Cookie: ndus=fresh"]
     assert Path(path).read_bytes() == b"real video bytes"
     assert listener._failed == 0

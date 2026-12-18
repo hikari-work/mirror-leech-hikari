@@ -22,8 +22,6 @@ def alldebrid_module(monkeypatch):
 
     project_root = Path(__file__).resolve().parent.parent
 
-    # Stub the top-level ``bot`` package and its sub-modules used by the
-    # resolver. This keeps tests free of Telegram/Pyrogram side effects.
     bot_pkg = ModuleType("bot")
     bot_pkg.__path__ = []
 
@@ -190,7 +188,6 @@ async def test_check_supported_matches_active_host(
     assert not await alldebrid_module.alldebrid_check_supported(
         "https://random-example-xyz.com/x"
     )
-    # Inactive host not eligible.
     assert not await alldebrid_module.alldebrid_check_supported(
         "https://dead.example.com/x"
     )

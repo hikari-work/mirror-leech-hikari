@@ -19,7 +19,6 @@ from ...helper.telegram.message_utils import edit_message, send_message
 from ...helper.util.bot_utils import new_task
 from .store import handler_dict, parse_chat_target, rss_dict_lock
 
-# (label, callback action) for the root menu, in button order.
 _USER_BUTTONS = (
     ("Subscribe", "sub"),
     ("Subscriptions", "list"),
@@ -39,7 +38,6 @@ _SUDO_BUTTONS = (
     ("Use This Chat", "setchat"),
 )
 
-# `list`/`listall` take a page number; the rest ignore the extra field.
 _PAGED = {"list", "listall"}
 
 
@@ -66,7 +64,6 @@ def _chat_display(event) -> str:
     if not chat:
         return "<b>Not Set!</b>"
     rss_id, _ = parse_chat_target(chat)
-    # A callback query has `.message`; a command has `.chat` directly.
     event_chat = getattr(event, "chat", None) or event.message.chat
     if event_chat.id == rss_id:
         return "This Chat"
@@ -119,8 +116,6 @@ def _feed_body(data) -> str:
 def _all_users_listing(start: int) -> tuple[str, int]:
     list_feed = f"<b>All subscriptions</b> | <b>Page:</b> {int(start / 5)}"
     keys_count = sum(len(v.keys()) for v in rss_dict.values())
-    # Up to five per user, taken from each user's own slice — this pages every
-    # user in lockstep rather than paging one flat list. Pre-existing.
     for titles in rss_dict.values():
         for index, (title, data) in enumerate(list(titles.items())[start : 5 + start]):
             list_feed += f"\n\n<b>Title:</b> <code>{title}</code>\n"

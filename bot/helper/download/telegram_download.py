@@ -18,7 +18,6 @@ from ..telegram.flood import flood_seconds
 from ..telegram.message_utils import message_media, send_status_message
 
 if TYPE_CHECKING:
-    # For the annotation only: the client is always handed to this module.
     from pyrogram import Client
 
 global_lock = Lock()
@@ -86,11 +85,6 @@ class TelegramDownloadHelper:
         await self._listener.on_download_error(error)
 
     async def _on_download_complete(self):
-        # ponytail: GLOBAL_GID is process-global, so the same content cannot be
-        # leeched twice in one process lifetime (a restart resets it). If a user
-        # ever needs to re-leech the same file to a second destination without a
-        # restart, key the dedup on the batch (multi_tag) instead and release it
-        # when the batch finalises.
         await self._listener.on_download_complete()
 
     async def _stream_download(self, file_path):
@@ -148,9 +142,6 @@ class TelegramDownloadHelper:
                 self.session = "bot"
                 client = self._listener.client
         elif self.session == "user":
-            # The requester's own session first, the bot's spare one after it;
-            # either may be gone by now, which is the one case this file has to
-            # answer for rather than assume away.
             client = await get_user_client(self._listener.user_id) or TgClient.user
             if client is None:
                 await self._on_download_error("User session is not available anymore!")

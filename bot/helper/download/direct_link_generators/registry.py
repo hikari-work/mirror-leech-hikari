@@ -45,8 +45,6 @@ class _Entry(NamedTuple):
 _HANDLERS: list[_Entry] = []
 _sorted_cache: list[_Entry] | None = None
 
-# R.I.P dead services -- data, not branches. Checked last, exactly as the old
-# chain did, so a live handler always wins over the tombstone.
 _DEAD_DOMAINS: tuple[str, ...] = (
     "anonfiles.com",
     "zippyshare.com",

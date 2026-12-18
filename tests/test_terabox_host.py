@@ -15,10 +15,6 @@ from urllib.parse import urlparse
 
 import pytest
 
-# The ``terabox`` fixture lives in conftest.py: the real package pulls in lxml
-# and the rest of the generator chain, so the leaf module is loaded with its
-# package stubbed.
-
 
 class _Resp:
     """One answer: the gateway's JSON, and the bytes a probe reads back.
@@ -99,9 +95,6 @@ GATEWAY_PATH = "/api/v1/scrape/terabox"
 def _gateway_calls(session):
     """How many of the session's requests were scrapes, not CDN probes."""
     return sum(GATEWAY_PATH in url for url in session.urls)
-
-
-# ── the retry ────────────────────────────────────────────────────────
 
 
 def test_a_transient_failure_is_retried(terabox, monkeypatch):
@@ -196,9 +189,6 @@ def test_only_a_retry_bypasses_the_gateway_cache(terabox, monkeypatch):
     assert session.params[1]["nocache"] == "1"
 
 
-# ── the timeout ──────────────────────────────────────────────────────
-
-
 def test_the_timeout_outlasts_the_gateway(terabox, monkeypatch):
     """The old 30 s expired before the gateway's own 85 s budget was spent."""
     session = _Session(_Resp(200, _listing()))
@@ -208,9 +198,6 @@ def test_the_timeout_outlasts_the_gateway(terabox, monkeypatch):
 
     assert session.timeouts[0] == terabox._API_TIMEOUT
     assert terabox._API_TIMEOUT >= 85
-
-
-# ── the CDN cookie ───────────────────────────────────────────────────
 
 
 def test_the_gateway_session_beats_the_configured_one(terabox, monkeypatch):
@@ -284,17 +271,12 @@ def test_a_direct_file_link_is_passed_through(terabox):
     assert terabox.terabox("https://terabox.com/file/abc") == "https://terabox.com/file/abc"
 
 
-# ── the anti-bot gate ───────────────────────────────────────────────
-
-
 GATE = b'{"request_id_string":"1","request_id":1,"errmsg":"need verify","errno":400141}'
 
 
 def test_the_gate_document_is_recognised_by_its_body(terabox):
     assert terabox.terabox_gate_body(GATE)
     assert not terabox.terabox_gate_body(b"\x00\x00\x00\x18ftypmp42")
-    # A real file that happens to contain the digits is not the gate: only the
-    # parsed body decides.
     assert not terabox.terabox_gate_body(b"x" * 5000 + b"400141")
 
 
@@ -390,9 +372,6 @@ def test_a_file_missing_from_the_listing_cannot_be_re_minted(terabox, monkeypatc
     assert terabox.terabox_refresh("https://terabox.com/s/abc", "nope.mp4") is None
 
 
-# ── backoff ──────────────────────────────────────────────────────────
-
-
 def test_retry_delay_backs_off_and_stays_capped(terabox):
     assert 2 <= terabox.terabox_retry_delay(1) <= 3.5
     assert 4 <= terabox.terabox_retry_delay(2) <= 5.5
@@ -401,7 +380,6 @@ def test_retry_delay_backs_off_and_stays_capped(terabox):
 
 def test_retry_delay_honours_retry_after(terabox):
     assert 6 <= terabox.terabox_retry_delay(1, "6") <= 7.5
-    # a date, or nonsense, must not raise
     assert 2 <= terabox.terabox_retry_delay(1, "Wed, 21 Oct 2015 07:28:00 GMT") <= 3.5
 
 

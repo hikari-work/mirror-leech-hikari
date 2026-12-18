@@ -27,7 +27,6 @@ from pathlib import Path
 EXCLUDE_DIRS = {".venv", "__pycache__", ".git", "qBittorrent", ".ruff_cache"}
 SCAN_ROOTS = ("bot", "web")
 
-# Ambang dari REFACTOR_PLAN.md §2 (target ukuran) dan §5 (kriteria selesai).
 FILE_LOC_LIMIT = 500
 FUNC_LOC_BIG = 100
 FUNC_LOC_LIMIT = 50
@@ -84,7 +83,6 @@ class ComplexityVisitor(ast.NodeVisitor):
         self._bump(node)
 
     def visit_BoolOp(self, node: ast.BoolOp) -> None:
-        # `a and b and c` menyumbang 2 cabang, bukan 1.
         self._bump(node, len(node.values) - 1)
 
     def visit_match_case(self, node: ast.match_case) -> None:

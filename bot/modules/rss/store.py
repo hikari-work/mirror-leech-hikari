@@ -20,9 +20,6 @@ from ...helper.storage.db_handler import database
 
 rss_dict_lock = Lock()
 
-# user_id -> True while a menu is waiting for that user's next message. The
-# conversation handler in `menu.event_handler` polls it; every callback action
-# that is not itself a prompt sets it False to cancel a pending wait.
 handler_dict: dict[int, bool] = {}
 
 

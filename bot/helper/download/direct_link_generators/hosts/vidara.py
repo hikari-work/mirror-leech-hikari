@@ -20,8 +20,6 @@ from ..registry import register
 VIDARA_HOST = "vidara.to"
 VIDARA_ATTEMPTS = 3
 VIDARA_MAX_RETRY_DELAY = 30
-# A folder page can nest folders. Both caps exist so one link cannot walk the
-# whole host: whatever they drop is logged rather than passed off as the folder.
 VIDARA_FOLDER_MAX_DEPTH = 3
 VIDARA_FOLDER_MAX_VIDEOS = 500
 VIDARA_DOMAINS = (
@@ -35,9 +33,6 @@ VIDARA_DOMAINS = (
     "vidara.so"
 )
 
-# "Come back later" statuses. A bulk used to give up on the first 429 and report
-# it as a dead link, which is how half a batch could fail while every link in it
-# was fine.
 VIDARA_RETRY_STATUSES = (408, 425, 429)
 VIDARA_RATE_LIMIT_HINTS = ("rate limit", "rate-limit", "too many request", "slow down")
 
@@ -168,7 +163,6 @@ def vidara_scrape(
     if not response:
         return None, reason, retryable, retry_after
 
-    # Check for either master_url or master_playlist_url
     master_url = response.get("master_url") or response.get("master_playlist_url")
     if not master_url or not master_url.startswith("http"):
         return None, "no HLS master playlist in response", False, None
@@ -198,7 +192,6 @@ def vidara_stem(response):
     """The title without its container suffix."""
     title = (response.get("title") or "").strip()
     stem, ext = ospath.splitext(title)
-    # For HLS streams, remove common video extensions
     if ext.lower() in (
         ".mp4",
         ".mkv",
@@ -389,8 +382,6 @@ def vidara_folder_list(url):
             try:
                 response = vidara_folder_fetch(session, page)
             except DirectDownloadLinkException:
-                # the folder the user asked for has to fail the task; a
-                # subfolder inside it only costs its own videos
                 if depth == 0:
                     raise
                 LOGGER.error(f"Vidara: skipping subfolder {page}")
@@ -421,7 +412,6 @@ def vidara_folder_list(url):
             f"ERROR: no videos in this Vidara folder ({folder_url})"
         )
     if dropped or skipped_folders:
-        # a cap that trims a folder silently reads as "that was all of it"
         LOGGER.info(
             f"Vidara: folder {title} lists {len(videos)} videos; left out "
             f"{dropped} video(s) and {skipped_folders} subfolder(s) "
@@ -509,8 +499,6 @@ def vidara_resolve(url, name=""):
         master_url = response.get("master_url") or response.get(
             "master_playlist_url"
         )
-        # yt-dlp runs here, not on the gateway: a token the gateway minted is
-        # only good from the gateway's IP.
         link = vidara_mint_stream(session, response.get("page_url") or url)
 
     return (
@@ -531,16 +519,12 @@ def _try_response(
     ``result`` is the yt-dlp payload when the master playlist resolved, else
     ``None`` with ``reason`` saying why and whether a retry could help.
     """
-    # Get master URL - try both field names for compatibility
     master_url = response.get("master_url") or response.get("master_playlist_url")
     if not master_url:
         return None, "no master URL in API response", False
     headers = vidara_headers(response.get("download") or {})
     hls_link, probe_reason = probe(master_url, headers)
     if not hls_link and session is not None:
-        # The CDN token is signed for the IP that minted it and answers 404
-        # from any other. The gateway is another IP, so its URL fails here for
-        # a healthy video; mint one for this host and probe that.
         minted = vidara_mint_stream(session, response.get("page_url") or page_url)
         if minted and minted != master_url:
             hls_link, probe_reason = probe(minted, headers)
@@ -559,8 +543,6 @@ def _try_response(
 def vidara(url):
     """Main Vidara handler that returns HLS stream information for yt-dlp."""
 
-    # a /f/ page is a listing, not a video: the stream API only takes a file
-    # code, so a folder link has to be expanded before anything can be resolved
     if vidara_folder_code(url):
         return vidara_folder_list(url)
 
@@ -578,9 +560,8 @@ def vidara(url):
                 if resp.status_code >= 400:
                     return None, f"HTTP {resp.status_code}"
                 content_type = resp.headers.get("Content-Type", "").lower()
-                content = resp.text[:1024]  # Read first 1KB
+                content = resp.text[:1024]
 
-                # Check if it's a valid HLS playlist
                 if (
                     "mpegurl" in content_type
                     or content.startswith("#EXTM3U")

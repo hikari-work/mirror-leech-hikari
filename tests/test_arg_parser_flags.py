@@ -25,9 +25,6 @@ def arg_parser(monkeypatch):
     side effects elsewhere in the package."""
     _stub_bot_package(monkeypatch)
     sys.modules.pop("bot.helper.util.bot_utils", None)
-    # ``bot_utils`` itself imports several Telegram-only helpers, so we
-    # load it from source via execfile-style trick to avoid pulling in
-    # the full bot stack.
     from importlib import util
     from pathlib import Path
 
@@ -39,10 +36,7 @@ def arg_parser(monkeypatch):
         / "bot_utils.py"
     )
     src = file_path.read_text(encoding="utf-8")
-    # Strip imports that drag in Telegram + DB dependencies; we only
-    # need ``arg_parser`` for these tests.
     namespace: dict[str, object] = {}
-    # Provide minimal stubs the function references.
     namespace["loads"] = __import__("ast").literal_eval
     snippet_start = src.find("def arg_parser(")
     snippet_end = src.find("\ndef ", snippet_start + 1)

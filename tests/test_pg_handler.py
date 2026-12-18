@@ -26,12 +26,10 @@ class _Recorder:
 
     def __init__(self, *results):
         self._results = list(results)
-        self.writes = []  # (sql, params) of every _execute
-        self.reads = []  # (sql, params) of every _fetchone/_fetchall
+        self.writes = []
+        self.reads = []
 
     async def execute(self, sql, params=()):
-        # the real connection adapts a Jsonb param into the column value; the
-        # recorder unwraps it so tests assert on the stored python value
         self.writes.append((sql, tuple(_plain(p) for p in params)))
 
     async def fetchone(self, sql, params=()):
@@ -73,9 +71,6 @@ def _clean_globals():
     rss_dict.clear()
     aria2_options.clear()
     qbit_options.clear()
-
-
-# ── blobs ──────────────────────────────────────────────────────────────
 
 
 async def test_save_blob_upserts_one_revision_per_name(dbm):
@@ -136,9 +131,6 @@ async def test_update_private_file_deletes_when_file_is_gone(dbm, monkeypatch):
     sql, (name,) = dbm._recorder.writes[0]
     assert "DELETE FROM blobs" in sql
     assert name.endswith("cookies.txt")
-
-
-# ── settings: config / deploy / aria2 / qbit ──────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -217,16 +209,12 @@ async def test_save_option_settings_merge_the_current_option_dict(dbm):
     assert aria == {"seed-ratio": "1.0"}
 
 
-# ── users (global, no bot_id) ─────────────────────────────────────────
-
-
 async def test_save_user_row_replaces_a_global_document(dbm):
     await dbm.save_user_row(5, {"THUMBNAIL": "thumbnails/5.jpg"})
 
     sql, params = dbm._recorder.writes[0]
     assert "INSERT INTO users (user_id, data)" in sql
     assert "data = EXCLUDED.data" in sql
-    # no bot_id column: the tuple is exactly (user_id, data)
     assert params == (5, {"THUMBNAIL": "thumbnails/5.jpg"})
 
 
@@ -249,7 +237,6 @@ async def test_update_user_data_strips_doc_keys_then_saves(dbm):
     sql, (user_id, data) = dbm._recorder.writes[0]
     assert "INSERT INTO users" in sql
     assert user_id == 5
-    # the thumbnail path lives in the blobs table, never in the row
     assert data == {"AS_DOCUMENT": True}
 
 
@@ -267,21 +254,16 @@ async def test_update_user_data_funnels_presets_into_their_rows(dbm):
 
     await dbm.update_user_data(5)
 
-    # the jsonb write no longer carries the preset key
     user_sql, (user_id, payload) = dbm._recorder.writes[0]
     assert "INSERT INTO users" in user_sql
     assert (user_id, payload) == (5, {"AS_DOCUMENT": True})
-    # a full replace of the preset set, so edits and removals both land
     del_sql, (del_uid,) = dbm._recorder.writes[1]
     assert "DELETE FROM copy_presets" in del_sql
     assert del_uid == 5
-    # every parent row in one statement -- "b" holds no destinations and still
-    # gets its row, the destinations being a separate insert
     parent_sql, parent_params = dbm._recorder.writes[2]
     assert "INSERT INTO copy_presets (user_id, name)" in parent_sql
     assert parent_sql.count("(%s, %s)") == 2
     assert parent_params == (5, "a", 5, "b")
-    # and every destination in one, in typed order
     dest_sql, dest_params = dbm._recorder.writes[3]
     assert "INSERT INTO copy_preset_dests" in dest_sql
     assert dest_sql.count("(%s, %s, %s, %s)") == 2
@@ -303,7 +285,7 @@ async def test_a_preset_set_with_no_destinations_inserts_only_its_parents(dbm):
     kinds = [sql for sql, _ in dbm._recorder.writes]
     assert any("INSERT INTO copy_presets " in sql for sql in kinds)
     assert not any("INSERT INTO copy_preset_dests" in sql for sql in kinds)
-    assert len(dbm._recorder.writes) == 3  # user row, delete, parent rows
+    assert len(dbm._recorder.writes) == 3
 
 
 async def test_an_empty_preset_mapping_still_clears_what_was_stored(dbm):
@@ -349,7 +331,6 @@ async def test_read_copy_presets_all_groups_dests_by_user_and_name(dbm):
 
     presets = await dbm.read_copy_presets_all()
 
-    # a preset with no destination rows reads back as an empty list
     assert presets == {5: {"a": ["pm", "@chan"], "b": []}, 7: {"x": ["123456"]}}
     sql, _ = dbm._recorder.reads[0]
     assert "LEFT JOIN copy_preset_dests" in sql
@@ -392,9 +373,6 @@ async def test_update_user_doc_with_a_path_writes_the_blob(dbm, monkeypatch):
     assert data == b"pixels"
 
 
-# ── rss ────────────────────────────────────────────────────────────────
-
-
 async def test_read_rss_rows_returns_feed_pairs(dbm):
     dbm._recorder._results = [
         [{"user_id": 1, "data": {"a": "feed"}}, {"user_id": 2, "data": {}}],
@@ -433,7 +411,6 @@ async def test_rss_update_all_writes_every_user_in_one_statement(dbm):
     assert len(dbm._recorder.writes) == 1
     sql, params = dbm._recorder.writes[0]
     assert "INSERT INTO rss (bot_id, user_id, data)" in sql
-    # two rows in one VALUES, each a (bot, user, document) triple
     assert sql.count("(%s, %s, %s)") == 2
     assert params == ("123", 1, {"one": 1}, "123", 2, {"two": 2})
 
@@ -458,9 +435,6 @@ async def test_rss_delete_targets_one_user_of_one_bot(dbm):
     sql, params = dbm._recorder.writes[0]
     assert "DELETE FROM rss WHERE bot_id = %s AND user_id = %s" in sql
     assert params == ("123", 7)
-
-
-# ── incomplete tasks ──────────────────────────────────────────────────
 
 
 async def test_add_incomplete_task_is_insert_or_nothing(dbm):
@@ -492,7 +466,6 @@ async def test_get_incomplete_tasks_groups_then_forgets(dbm):
     got = await dbm.get_incomplete_tasks()
 
     assert got == {-100: {"t": ["a", "b"], "u": ["c"]}, -200: {"t": ["d"]}}
-    # the notifier runs once per restart: the read is followed by a wipe
     delete_sql, _ = dbm._recorder.writes[0]
     assert "DELETE FROM incomplete_tasks WHERE bot_id = %s" in delete_sql
 
@@ -512,9 +485,6 @@ async def test_trunc_table_maps_to_the_owned_table(dbm, name, expected_table):
         assert params == (TgClient.ID,)
 
 
-# ── restart recovery ──────────────────────────────────────────────────
-
-
 async def test_add_active_task_upserts_the_whole_document(dbm):
     """One row per task, rewritten in place.
 
@@ -530,7 +500,6 @@ async def test_add_active_task_upserts_the_whole_document(dbm):
     assert "INSERT INTO active_tasks" in sql
     assert "ON CONFLICT (bot_id, mid) DO UPDATE SET" in sql
     assert "data = EXCLUDED.data" in sql
-    # written downloading, always: this is the dispatch path
     assert params[:7] == (TgClient.ID, 42, -100, 10, 7, "@user", "dl")
     assert params[7] == {"schema": 1, "engine": "aria2"}
 
@@ -605,8 +574,6 @@ async def test_an_uploaded_file_unit_is_stored_as_jsonb(dbm):
 
 async def test_rewrite_uploaded_album_re_points_the_files_it_carried(dbm):
     """One statement for the whole album, matched on the messages it absorbed."""
-    # a list, not a set: the caller hands over message pairs and the order of
-    # the placeholders follows it, so a set would make the assertion a coin toss
     await dbm.rewrite_uploaded_album(
         42, [(-100, 10), (-100, 11)], -100, 99, "https://t/99", {"m": 1}
     )
@@ -657,9 +624,6 @@ async def test_rm_uploaded_files_clears_one_task(dbm):
     assert params == (TgClient.ID, 42)
 
 
-# ── the disconnected guard ────────────────────────────────────────────
-
-
 async def test_every_method_is_a_noop_when_disconnected():
     """A fresh DbManager has no connection; nothing may touch the network."""
     dbm = DbManager()
@@ -707,9 +671,6 @@ async def test_every_method_is_a_noop_when_disconnected():
     await _exercise()
 
 
-# ── the schema ────────────────────────────────────────────────────────
-
-
 def test_the_copy_lookup_has_an_index_over_its_own_two_columns():
     """``find_copy_records`` filters on ``(bot_id, mid)``; the key cannot serve it.
 
@@ -721,6 +682,5 @@ def test_the_copy_lookup_has_an_index_over_its_own_two_columns():
     """
     (index,) = [s for s in _SCHEMA if "copy_tasks_bot_mid_idx" in s]
     assert "ON copy_tasks" in index
-    # the column list, as written inside the parentheses
     columns = index[index.index("(") + 1 : index.index(")")]
     assert [c.strip() for c in columns.split(",")] == ["bot_id", "mid"]

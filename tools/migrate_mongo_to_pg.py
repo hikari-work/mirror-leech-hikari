@@ -34,13 +34,8 @@ from psycopg import connect as pg_connect
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-# Keys whose value used to be a path to a stored file in the old users
-# documents. The file itself is migrated separately; the scalar is not.
-# Mirrors USER_DOC_KEYS in db_handler.py.
 _USER_DOC_KEYS = ("THUMBNAIL",)
 
-# Old settings collection -> new table. Keys are fixed literals, so splicing
-# the table name into SQL below is injection-safe.
 _SETTINGS_TABLES = {
     "settings.config": "settings_config",
     "settings.deployConfig": "settings_deploy",
@@ -112,9 +107,6 @@ def _migrate_users(pg: Any, mongo: Any) -> int:
         data = {
             k: v for k, v in doc.items() if k != "_id" and k not in _USER_DOC_KEYS
         }
-        # Copy presets are their own rows now; the key is pulled out of the
-        # jsonb document so the doc holds scalars only, mirroring how the bot
-        # stores a user after the normalisation.
         presets = data.pop("COPY_PRESETS", None)
         with pg.transaction():
             pg.execute(
@@ -123,7 +115,6 @@ def _migrate_users(pg: Any, mongo: Any) -> int:
                 (uid, Jsonb(data)),
             )
             if isinstance(presets, dict):
-                # Full replace -- delete-then-insert -- so a re-run converges.
                 pg.execute(
                     "DELETE FROM copy_presets WHERE user_id = %s", (uid,)
                 )
@@ -174,9 +165,6 @@ def _migrate_copies(pg: Any, mongo: Any, bot: str) -> int:
         cid, mid = doc.get("cid"), doc.get("mid")
         if cid is None or mid is None:
             continue
-        # Each task is a parent row plus its unit/media children, rewritten as
-        # the bot stores them today. One transaction keeps the trio atomic and
-        # the delete-before-insert makes a re-run converge instead of duping.
         with pg.transaction():
             pg.execute(
                 "INSERT INTO copy_tasks (bot_id, cid, mid, user_id, name, at) "

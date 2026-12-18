@@ -66,11 +66,6 @@ class Paging:
     state = "view"
 
 
-# --------------------------------------------------------------------------
-# shared side effects
-# --------------------------------------------------------------------------
-
-
 async def _kill_gunicorn():
     await (await create_subprocess_exec("pkill", "-9", "-f", "gunicorn")).wait()
 
@@ -97,11 +92,6 @@ async def _apply_config_change(key):
         await start_from_queued()
 
 
-# --------------------------------------------------------------------------
-# screens
-# --------------------------------------------------------------------------
-
-
 _ROOT_BUTTONS = (
     ("Config Variables", "botset var"),
     ("Private Files", "botset private"),
@@ -117,7 +107,6 @@ _PRIVATE_FILES_MSG = (
     "Timeout: 60 sec"
 )
 
-# Editing these only reaches the database; the running bot keeps the old value.
 _RESTART_REQUIRED = (
     "CMD_SUFFIX",
     "OWNER_ID",
@@ -129,7 +118,6 @@ _RESTART_REQUIRED = (
     "BOT_TOKEN",
     "TG_PROXY",
 )
-# Credentials have no meaningful "default" to reset to.
 _NO_DEFAULT_BUTTON = ("TELEGRAM_HASH", "TELEGRAM_API", "OWNER_ID", "BOT_TOKEN")
 
 
@@ -205,7 +193,6 @@ _SCREENS = {
         title="Config Variables",
         action="botvar",
         options=Config.get_all,
-        # Connection strings stay hidden while editing is armed.
         hidden=lambda k: k in ["DATABASE_URL", "DATABASE_NAME"]
         and Paging.state != "view",
     ),
@@ -270,11 +257,6 @@ async def update_buttons(message, key=None, edit_type=None):
     await edit_message(message, msg, button)
 
 
-# --------------------------------------------------------------------------
-# collecting a new value from the user
-# --------------------------------------------------------------------------
-
-
 def _split_extensions(text):
     return [x.lstrip(".").strip().lower() for x in text.split()]
 
@@ -329,8 +311,6 @@ async def _coerce_sudo_users(value):
     return value
 
 
-# These keys keep their raw text in Config; the coercer's real job is updating
-# the live globals that mirror them.
 _VALUE_COERCERS = {
     "STATUS_UPDATE_INTERVAL": _coerce_status_interval,
     "TORRENT_TIMEOUT": _coerce_torrent_timeout,
@@ -473,12 +453,6 @@ async def event_handler(client, query, pfunc, rfunc, document=False):
     )
 
 
-# --------------------------------------------------------------------------
-# resetting one config variable
-# --------------------------------------------------------------------------
-
-
-# Resetting means "the empty value of whatever type it currently holds".
 _ZERO_VALUES = {bool: bool, int: int, str: str, list: list, dict: dict}
 
 
@@ -554,11 +528,6 @@ async def _reset_value(key):
     if side_effect := _RESET_SIDE_EFFECTS.get(key):
         value = await side_effect(value)
     return value
-
-
-# --------------------------------------------------------------------------
-# callback routing
-# --------------------------------------------------------------------------
 
 
 @dataclass(slots=True)
@@ -665,7 +634,6 @@ async def _bot_botvar(ctx):
 
 
 async def _bot_ariavar(ctx):
-    # "Add new key" is an edit even while the screen is in view state.
     if Paging.state == "edit" or ctx.name == "newkey":
         await _start_edit(ctx, "ariavar", edit_aria, "aria")
     elif Paging.state == "view":
@@ -701,7 +669,6 @@ async def _bot_start(ctx):
 async def _bot_push(ctx):
     await ctx.query.answer()
     filename = ctx.name.rsplit(".zip", 1)[0]
-    # A file that is gone locally is a deletion upstream, not an addition.
     stage = (
         f"git add -f {filename}"
         if await aiopath.exists(filename)

@@ -36,19 +36,10 @@ def _crash_log() -> TextIO:
         return stderr
 
 
-# Enabled before anything below can start a thread or load a C extension. A
-# SIGABRT or SIGSEGV inside uvloop, TgCrypto or cryptography kills the process
-# with no Python traceback at all: on 2026-09-23 the only record of the death
-# was "Aborted (core dumped)" from start.sh, with no line of Python in it. With
-# faulthandler on, any of those signals dumps every thread's stack first.
-# Held in the module so the handle outlives the call -- the dump is written from
-# a signal handler, long after import.
 _CRASH_LOG = _crash_log()
 enable_faulthandler(file=_CRASH_LOG)
 
 if TYPE_CHECKING:
-    # For ``_Intervals`` only; importing it for real would be a cycle, since
-    # everything under ``bot.helper`` imports back from here.
     from .helper.util.bot_utils import SetInterval
 
 getLogger("requests").setLevel(WARNING)
@@ -69,9 +60,6 @@ basicConfig(
 )
 
 LOGGER = getLogger(__name__)
-# `cpu_count()` returns None when it cannot tell, which used to make the `//`
-# below raise TypeError at import. Falling back to 1 is what the `max(1, ...)`
-# already intended.
 cpu_no = cpu_count() or 1
 threads = max(1, cpu_no // 2)
 cores = ",".join(str(i) for i in reversed(range(threads)))

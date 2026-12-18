@@ -29,14 +29,8 @@ from ..registry import register
 BUNKR_HOST = "bunkr.cr"
 BUNKR_ATTEMPTS = 3
 BUNKR_MAX_RETRY_DELAY = 30
-# An album is resolved one file at a time, and a 458-file album used to ask for
-# all 458 at once -- a session per file, every connection opened in the same
-# tick. The gateway answered that burst with 5xx and HTML error pages, and the
-# container ran out of sockets before most requests left it, which is the
-# "ClientConnectorError on every file" a large album reported.
 BUNKR_MAX_CONCURRENCY = 8
 
-# "Come back later" statuses, as opposed to a file that is actually gone.
 BUNKR_RETRY_STATUSES = (408, 425, 429)
 BUNKR_RATE_LIMIT_HINTS = ("rate limit", "rate-limit", "too many request", "slow down")
 
@@ -108,8 +102,6 @@ def _parse_size(size_str):
     multipliers = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
     return int(num * multipliers.get(unit, 1))
 
-
-# ── sync helpers (used by the @register handler) ────────────────────
 
 def _gateway_get(session, endpoint, query):
     """Read one bunkr gateway endpoint -> (response_dict, error_reason, retryable).
@@ -184,8 +176,6 @@ def _fetch_with_retries(fetch, failed, exhausted):
     raise DirectDownloadLinkException(f"ERROR: {exhausted} ({reason})")
 
 
-# ── async resolver (called by DirectListener at download time) ──────
-
 async def _resolve_once(session, file_url):
     """One resolve attempt -> (result, reason, retryable, retry_after).
 
@@ -224,7 +214,6 @@ async def _resolve_once(session, file_url):
 
     if not data.get("success"):
         reason = data.get("error") or f"HTTP {status}"
-        # No reason at all is the gateway shedding load, not a missing file.
         retryable = (
             bunkr_retryable_status(status)
             or bunkr_rate_limited(reason)
@@ -295,8 +284,6 @@ async def bunkr_resolve_many(file_urls, limit=BUNKR_MAX_CONCURRENCY):
 
         return await gather(*[one(url) for url in urls])
 
-
-# ── @register handler ──────────────────────────────────────────────
 
 @register(predicate=is_bunkr_link, order=43)
 def bunkr(url):

@@ -344,8 +344,6 @@ def _remove_walked_sync(fpath: str, should_remove: Callable[[str], bool]) -> Non
 
 
 async def remove_excluded_files(fpath, ee):
-    # ``tuple(ee)`` once, not once per file: it used to be built inside the
-    # predicate, where a tree of a thousand files rebuilt it a thousand times.
     exts = tuple(ee)
     await _remove_walked(fpath, lambda f: f.strip().lower().endswith(exts))
 
@@ -407,8 +405,6 @@ async def join_files(opath):
 
 async def split_file(f_path, split_size, listener):
     out_path = f"{f_path}."
-    # stdout is left alone: `split` says nothing on it, and there is no progress
-    # to read back
     code, stderr = await run_subproc(
         listener,
         [
@@ -431,8 +427,6 @@ async def split_file(f_path, split_size, listener):
 class SevenZ(SubprocRunner):
     def __init__(self, listener):
         self._listener = listener
-        # A fraction of the archive, so a float: both readers below get a
-        # percentage off 7z and multiply the subtask's size by it.
         self._processed_bytes: float = 0
         self._percentage = "0%"
 
@@ -448,11 +442,6 @@ class SevenZ(SubprocRunner):
         pattern = (
             r"(\d+)\s+bytes|Total Physical Size\s*=\s*(\d+)|Physical Size\s*=\s*(\d+)"
         )
-        # ``run_subproc`` puts the process on the listener before it calls this,
-        # so it is there. Read once rather than through the listener on every
-        # line: the same object for both loops, and a task that clears the
-        # attribute while this is mid-read ends the loop instead of raising out
-        # of it. Nothing to read from a command whose stdout was not a pipe.
         subproc = self._listener.subproc
         if subproc is None or subproc.stdout is None:
             return
@@ -527,10 +516,6 @@ class SevenZ(SubprocRunner):
 
     async def zip(self, dl_path, up_path, pswd):
         size = await get_path_size(dl_path)
-        # A byte count by the time a zip runs: ``-sp`` arrives as the text the
-        # user typed ("2g") and ``_resolve_split_sizes`` has already reduced it,
-        # which is the shape shift ``TaskConfigHost`` describes. Read once so
-        # that assumption is stated here and not three times below.
         limit: int = self._listener.split_size  # pyrefly: ignore[bad-assignment]
         if self._listener.equal_splits:
             parts = -(-size // limit)

@@ -164,6 +164,5 @@ async def test_cache_stays_bounded(media_utils, tmp_path):
         await media_utils.get_media_info(str(f))
 
     assert len(media_utils._PROBE_CACHE) == limit
-    # the oldest paths are the ones that got dropped
     assert str(tmp_path / "0.mp4") not in media_utils._PROBE_CACHE
     assert str(tmp_path / f"{limit * 2 - 1}.mp4") in media_utils._PROBE_CACHE

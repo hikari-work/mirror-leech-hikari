@@ -22,11 +22,7 @@ _BYPASS_PATH = "/api/v2/bypass"
 _GATEWAY_ATTEMPTS = 3
 _GATEWAY_TIMEOUT = 60
 _GATEWAY_MAX_RETRY_DELAY = 30
-# 500 is deliberately absent: the gateway answers a dead shortlink with
-# 500 + "Content Not Found", and retrying that only triples the wait.
 _RETRY_STATUSES = (408, 425, 429, 502, 503, 504)
-# The gateway's answer for a link it has no resolver for. The bot holds no list
-# of its own, so this status is what routes the link to the host handlers.
 _UNSUPPORTED_STATUS = 400
 _TRANSIENT_HINTS = (
     "rate limit",
@@ -39,8 +35,6 @@ _TRANSIENT_HINTS = (
     "try again",
 )
 _URL_IN_TEXT = r"https?://[^\s\"'<>]+"
-# Some gateway errors quote the whole fetched page back — ouo does that when the
-# CSRF token is missing — so clamp what ends up in the user's chat.
 _MAX_REASON = 300
 
 

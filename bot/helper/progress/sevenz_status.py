@@ -13,7 +13,6 @@ class SevenZStatus(SubprocStatus):
 
     def __init__(self, listener, obj, gid, status=""):
         super().__init__(listener, obj, gid, status)
-        # 7z reports no rate of its own, so it is averaged over the run
         self._start_time = time()
 
     def _speed_raw(self):

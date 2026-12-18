@@ -20,8 +20,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-# The postprocessor whose run is the last thing between a finished mux and a
-# file on disk, whichever downloader asked for it.
 _MOVE = "MoveFiles"
 
 

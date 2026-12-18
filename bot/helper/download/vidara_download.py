@@ -62,8 +62,6 @@ class VidaraDownloadHelper(MultiVideoDownloadHelper):
         }
         if headers:
             opts["http_headers"] = headers
-        # yt-dlp declares ``params`` as a TypedDict of every option it knows;
-        # this one is built per download, headers included.
         with YoutubeDL(opts) as ydl:  # pyrefly: ignore[bad-argument-type]
             ydl.download([url])
 
@@ -99,8 +97,6 @@ class VidaraDownloadHelper(MultiVideoDownloadHelper):
             LOGGER.error(f"Vidara: can't resolve {entry['url']}: {exc}")
             return str(exc)
 
-        # filled by the mux itself, on the worker thread it runs on; read here
-        # once that call has returned, so it needs no lock
         finished: list[str] = []
         self._current_downloaded = 0
         try:
@@ -136,7 +132,6 @@ class VidaraDownloadHelper(MultiVideoDownloadHelper):
             try:
                 failure = await self._fetch_entry(entry, base, stream)
             except SystemExit:
-                # the progress hook raises this when the user cancels mid-mux
                 return failures
             if failure:
                 failures.append(failure)
@@ -166,13 +161,9 @@ class VidaraDownloadHelper(MultiVideoDownloadHelper):
             f"({self._total_count} video{'s' if self._total_count != 1 else ''})"
         )
 
-        # the folder stays a folder: a bulk merges every task into one directory,
-        # and loose files from a dozen folders would be indistinguishable there
         base = f"{path}/{self._listener.name}"
         stream = None
         if self._listener.stream_upload:
-            # imported here: this is the download side of the package the
-            # component uploads through
             from ..upload.stream_uploader import StreamUploader
 
             stream = StreamUploader(self._listener, base)
@@ -182,8 +173,6 @@ class VidaraDownloadHelper(MultiVideoDownloadHelper):
         try:
             failures = await self._walk_entries(videos, base, stream)
         finally:
-            # in a finally so a cancelled folder still gives the uploader back
-            # what it was sent, before the outcome below ends the task
             if stream is not None:
                 await stream.drain()
 
@@ -198,7 +187,6 @@ class VidaraDownloadHelper(MultiVideoDownloadHelper):
             return
 
         if failures:
-            # the upload is about to look complete, so say what is missing from it
             LOGGER.error(
                 f"Vidara: {self._listener.name} finished with "
                 f"{len(failures)}/{self._total_count} video(s) missing"

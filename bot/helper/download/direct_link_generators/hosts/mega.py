@@ -54,8 +54,6 @@ def mega(url):
         kind = "folder" if segments[0] == "folder" else "file"
         handle = segments[1] if len(segments) > 1 else ""
         key, *tail = fragment.split("/")
-        # "folder/<h>/file/<h>" - walk every pair so the deepest selector, the
-        # one the sharer actually had open, is the one that wins.
         for i in range(0, len(tail) - 1, 2):
             if tail[i] in ("folder", "file") and tail[i + 1]:
                 target_kind, target = tail[i], tail[i + 1]

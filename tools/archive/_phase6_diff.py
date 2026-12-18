@@ -21,13 +21,7 @@ from types import ModuleType, SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "bot/helper/listeners/task_listener.py"
 
-# Deviations we accept on purpose. Empty: Fase 6 is a pure refactor.
 EXPECTED: dict[str, str] = {}
-
-
-# --------------------------------------------------------------------------
-# recording world
-# --------------------------------------------------------------------------
 
 
 class World:
@@ -63,11 +57,6 @@ class World:
 
 
 WORLD = World()
-
-
-# --------------------------------------------------------------------------
-# stub environment
-# --------------------------------------------------------------------------
 
 
 async def _exists(p):
@@ -390,11 +379,6 @@ def load_new() -> ModuleType:
     return _load((ROOT / TARGET).read_text(), "_new_task_listener")
 
 
-# --------------------------------------------------------------------------
-# scenarios
-# --------------------------------------------------------------------------
-
-
 class _Download:
     def __init__(self, name, gid):
         self._n, self._g = name, gid
@@ -459,13 +443,8 @@ def make_listener(mod, spec):
     }
     attrs.update(spec.get("attrs", {}))
     for k, v in attrs.items():
-        # deep-copy so the old run's mutations (same_dir bookkeeping, batch
-        # counters) cannot leak into the new run's starting state
         setattr(lis, k, v if k == "message" else deepcopy(v))
 
-    # clear() resets to exactly the values a fresh listener already holds, and
-    # the trailing split block calls it anyway — so final state cannot reveal
-    # a stage that clears when it should not. Record each call instead.
     real_clear = lis.clear
 
     def _clear_recorded():
@@ -546,7 +525,6 @@ def scenarios():
     add("not-in-task-dict", in_task_dict=False)
     add("cancel-during-initial-sleep", cancel_after="sleep")
 
-    # name resolution
     add("missing-path-listdir-fallback", existing=set(), listdir=["a.mkv", "b.mkv"])
     add(
         "missing-path-ytdlp-thumb",
@@ -557,33 +535,25 @@ def scenarios():
     add("folder-name", attrs={"folder_name": "/pack/inner"}, existing=set(),
         listdir=["pack"])
 
-    # seed / symlink
     add("seed-torrent", attrs={"seed": True, "is_torrent": True},
         existing={"/downloads/1/movie.mkv", "/downloads/110000/movie.mkv"})
     add("seed-but-not-torrent", attrs={"seed": True})
 
-    # up_dir pre-set on a non-seed task: the extension filter must read
-    # self.up_dir or self.dir, not the resolved upload dir, so a pre-set
-    # up_dir (e.g. a leftover from seeding) is NOT filtered.
     add("preset-updir-nonseed", attrs={"up_dir": "/downloads/9/stale"},
         existing={"/downloads/1/movie.mkv", "/downloads/9/stale/movie.mkv"},
         isfile={"/downloads/1/movie.mkv"})
 
-    # extension filters
     add("included-extensions", attrs={"included_extensions": ["mkv"]})
     add("excluded-extensions", attrs={"excluded_extensions": ["nfo"]})
     add("no-files-after-filter", existing={"/downloads/1/movie.mkv"},
         attrs={"folder_name": ""}, isfile=set(), sizes={})
 
-    # queue
     add("queue-all", attrs={}, in_task_dict=True)
     add("add-to-queue", add_to_queue=True)
     add("add-to-queue-cancelled", add_to_queue=True, cancel_on_wait=True)
 
-    # join
     add("join-folder", attrs={"join": True}, isfile=set())
 
-    # each stage alone
     for attr, call in [
         ("extract", "proceed_extract"),
         ("ffmpeg_cmds", "proceed_ffmpeg"),
@@ -602,10 +572,6 @@ def scenarios():
             attrs={attr: val},
             step_returns={call: "/downloads/1/out/new.mkv"},
         )
-        # cancel right after the step returns a DIFFERENT path: the stage's
-        # own name/size/is_file writes are then the final observable state,
-        # so per-stage set_name/refresh_size flags cannot be masked by the
-        # trailing name/size assignment.
         add(
             f"stage-{attr}-newpath-cancelled",
             attrs={attr: val},
@@ -613,7 +579,6 @@ def scenarios():
             cancel_after=call,
         )
 
-    # combinations
     add("all-stages", attrs={
         "extract": True, "ffmpeg_cmds": ["x"], "name_sub": "s",
         "screen_shots": True, "convert_audio": True, "sample_video": True,
@@ -627,10 +592,6 @@ def scenarios():
                                         "included_extensions": ["mkv"]})
     add("split-cancelled", cancel_after="proceed_split")
 
-    # A stage's own post-step writes (set_name / refresh_size / clear) are
-    # normally overwritten by the trailing name+size assignment. Cancelling
-    # inside the NEXT stage stops the pipeline in between, making the earlier
-    # stage's writes the final observable state.
     for name, first, nxt, call, nxt_call in [
         ("extract", {"extract": True}, {"ffmpeg_cmds": ["x"]},
          "proceed_extract", "proceed_ffmpeg"),
@@ -650,10 +611,7 @@ def scenarios():
             cancel_after=nxt_call,
         )
 
-    # same_dir
     add("same-dir-solo", attrs={"folder_name": "/f", "same_dir": _sd(1, [1])})
-    # same-dir solo but the task was seeding: the `elif self.same_dir:
-    # seed = False` branch must still clear the seed flag.
     add("same-dir-solo-seeding", attrs={
         "folder_name": "/f", "same_dir": _sd(1, [1]),
         "seed": True, "is_torrent": True,
@@ -673,9 +631,6 @@ def scenarios():
         "_batch_obj": {"done": 0, "anchor": None, "errors": [], "results": []},
     })
     return s
-
-
-# --------------------------------------------------------------------------
 
 
 def diff(a, b):

@@ -25,8 +25,6 @@ from logging import getLogger
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    # Annotation only: importing the pacer for real would tie this module to
-    # the upload package, whose uploader is the one importing this file.
     from ..upload.flood_pacer import FloodPacer
 
 LOGGER = getLogger(__name__)
@@ -73,8 +71,6 @@ async def fan_out(
             )
             if res is None:
                 continue
-            # An album answers with every message it became, a single copy
-            # with the one; the chain hangs off the last of them either way.
             ch_data["last_sent_msg"] = res[-1].id if isinstance(res, list) else res.id
         except Exception as e:
             LOGGER.error(f"Can't copy message to clone dump chat: {ch}. Error: {e}")
@@ -171,9 +167,6 @@ async def copy_unit(
     errors: dict[tuple[Any, Any], str] = {}
 
     async def copy(**kwargs: Any) -> Any:
-        # A FloodWait is "slow down", not "the message is gone" -- handing it
-        # to the fallback would send duplicates once the wait clears, so it
-        # travels on to the pacer instead.
         from pyrogram.errors import FloodPremiumWait, FloodWait
 
         chat_id = kwargs["chat_id"]
@@ -184,8 +177,6 @@ async def copy_unit(
         except (FloodWait, FloodPremiumWait):
             raise
         except (TimeoutError, OSError) as e:
-            # The send may have reached telegram before the connection did
-            # not answer: retrying or falling back would duplicate it.
             errors[key] = str(e)
             return None
         except Exception as e:
@@ -218,8 +209,6 @@ async def _from_file_ids(client: Any, unit: dict[str, Any], kwargs: Any) -> Any:
     choice and not the first; an expired one raises, and the caller reports
     both errors rather than sending nothing silently.
     """
-    # The senders take where-to-send arguments, not the where-it-came-from
-    # ones the coordinate path needed, so the kwargs are rebuilt here.
     where = {
         key: value
         for key, value in kwargs.items()
@@ -244,8 +233,6 @@ async def _from_file_ids(client: Any, unit: dict[str, Any], kwargs: Any) -> Any:
 
 def _input_media(entry: dict[str, Any]) -> Any:
     """One fallback entry as the ``InputMedia`` a media-group send wants."""
-    # Imported here rather than at the top for the same reason as everywhere
-    # else in this module: the stub-based tests replace pyrogram wholesale.
     from pyrogram.types import (
         InputMediaAudio,
         InputMediaDocument,

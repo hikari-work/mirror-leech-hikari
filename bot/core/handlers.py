@@ -31,10 +31,6 @@ from pyrogram.types import BotCommand
 
 from ..helper.telegram.bot_commands import BotCommands
 from ..helper.telegram.filters import CustomFilters
-
-# Not from ``..modules`` like the rest: the option keyboard is a helper that
-# ``/leech`` and ``/ytdl`` already import, and routing it through the module
-# package as well would make it reachable from two directions for no gain.
 from ..helper.telegram.task_options import task_options_callback
 from ..modules import (
     add_sudo,
@@ -109,9 +105,6 @@ class _Callback(NamedTuple):
     access: Filter | None = None
 
 
-# Short aliases so every row of the tables below fits on one line, which is the
-# only reason the tables are easier to scan than the calls they replaced.
-# `B` is `BotCommands` spelled short for the same reason as the three below it.
 _OWNER, _SUDO, _AUTH = CustomFilters.owner, CustomFilters.sudo, CustomFilters.authorized
 B = BotCommands
 
@@ -156,10 +149,6 @@ COMMAND_HANDLERS: tuple[_Command, ...] = (
     _Command(ytdl_leech, B.YtdlLeechCommand, _AUTH, desc="Leech yt-dlp supported link"),
 )
 
-# Most callbacks carry no access filter of their own: the menu they belong to
-# was already gated by the command that opened it. `botset` and `botrestart` are
-# gated anyway, and that asymmetry is deliberate — both act on the whole bot, so
-# they re-check instead of trusting whoever holds the button.
 CALLBACK_HANDLERS: tuple[_Callback, ...] = (
     _Callback(edit_bot_settings, "^botset", _SUDO),
     _Callback(cancel_all_update, "^canall"),

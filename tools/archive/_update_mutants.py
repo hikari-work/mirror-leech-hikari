@@ -21,8 +21,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "update.py"
 
-# The long anchors, spelled across lines so the file itself stays inside the
-# 88-column limit. Implicit concatenation keeps the text byte for byte.
 CHECKOUT_THEN_PIP = (
     "    if repo:\n"
     "        update_checkout(repo, branch)\n"
@@ -53,8 +51,6 @@ NO_TOKEN_GUARD = (
     "        exit(1)"
 )
 
-# (name, text to find, replacement). Each is one plausible way to get the pip
-# step, or the refactor, subtly wrong while leaving code that still imports.
 MUTANTS = [
     (
         "install_requirements dropped from main",

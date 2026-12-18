@@ -44,11 +44,6 @@ PACER_NAME = f"{PKG}.flood_pacer"
 OLD_NAME = f"{PKG}._old_telegram_uploader"
 
 
-# --------------------------------------------------------------------------
-# the cage both versions are imported into
-# --------------------------------------------------------------------------
-
-
 class _Err(Exception):
     pass
 
@@ -220,15 +215,9 @@ def _load_old():
 _install_stubs()
 new_mod = importlib.import_module(NEW_NAME)
 old_mod = _load_old()
-# The batcher only exists on the new side; before the extraction there is
-# nothing to patch, so this stays None and every loop over it is a no-op.
 batcher_mod = sys.modules.get(BATCHER_NAME)
 SIDE_MODULES = [m for m in (sys.modules.get(PACER_NAME), batcher_mod) if m]
 
-
-# --------------------------------------------------------------------------
-# the world one scenario runs in
-# --------------------------------------------------------------------------
 
 KINDS = {
     "video": (True, False, False),
@@ -264,10 +253,6 @@ class FakeMessage:
     def __repr__(self):
         return f"Msg({self.id})"
 
-    # Both versions build their own messages, so the logs are only comparable
-    # if a message counts as the one the other version made in its place. The
-    # ids come from a counter reset before each run, which means an extra or
-    # missing send still shows up as a mismatch.
     def __eq__(self, other):
         return isinstance(other, FakeMessage) and other.id == self.id
 
@@ -330,10 +315,6 @@ class FakeClient:
         if handled:
             return answer
         if self._sent_as:
-            # telegram sniffing the file and deciding it is something other than
-            # what it was sent as. This is how the probe's guess and the bucket
-            # end up disagreeing, and it is not hypothetical: anything ffprobe
-            # cannot read is sent as a document and may come back a video.
             kind = self._sent_as.pop(0) or kind
         return FakeMessage(
             kind,
@@ -385,7 +366,6 @@ class FakeClient:
         if self._resolve_as:
             kind = self._resolve_as.pop(0)
             if kind != "same":
-                # telegram handing back a different media type than went out
                 return FakeMessage(
                     kind,
                     caption=None if msg is None else msg.caption,
@@ -418,9 +398,6 @@ def _listener(scenario, log, registry, bot_client):
         chat_thread_id=None,
         cmd_text="/leech link",
         name="task",
-        # Deep, not shallow: the dumps bookkeeping writes `last_sent_msg` back
-        # into these inner dicts, so a shared copy would hand the second
-        # version the first one's leftovers.
         clone_dump_chats={
             chat: dict(cfg)
             for chat, cfg in scenario.get("clone_dump_chats", {}).items()
@@ -465,7 +442,6 @@ def _build(mod, scenario, log, sleeps):
     if scenario.get("base_msg"):
         uploader._base_msg = FakeMessage(registry=registry)
 
-    # The probe answer changes per upload, so it reads a box the op writes.
     kind_box = {"kind": "photo"}
 
     async def get_document_type(_path):
@@ -485,11 +461,6 @@ def _build(mod, scenario, log, sleeps):
         if hasattr(target, "get_document_type"):
             target.get_document_type = get_document_type
     return uploader, kind_box, registry
-
-
-# --------------------------------------------------------------------------
-# the bridge: the same batching state, wherever this version keeps it
-# --------------------------------------------------------------------------
 
 
 def _batcher(uploader):
@@ -561,11 +532,6 @@ async def _queue(uploader, key, pname):
     if batcher is None:
         return await uploader._queue_in_group(key, pname)
     return await batcher._queue(key, pname)
-
-
-# --------------------------------------------------------------------------
-# the operations a scenario can script
-# --------------------------------------------------------------------------
 
 
 async def _op_upload(uploader, op, log):
@@ -737,11 +703,6 @@ def run(mod, scenario):
     return outcome, tuple(log), tuple(sleeps), tuple(logged), state
 
 
-# --------------------------------------------------------------------------
-# scenarios
-# --------------------------------------------------------------------------
-
-
 def scenarios():
     yield from _album_scenarios()
     yield from _split_group_scenarios()
@@ -818,8 +779,6 @@ def _album_scenarios():
             ]
         },
     )
-    # as_doc sends everything through send_document, so every file flushes the
-    # album it can never join
     yield (
         "album_never_forms_when_as_doc",
         {"as_doc": True, "ops": _photos(4)},
@@ -839,7 +798,6 @@ def _split_group_scenarios():
         "group_two_stems_stay_apart",
         {"ops": parts(3, "one.mkv") + parts(3, "two.mkv")},
     )
-    # part-style names: `arch.part1.rar` shares the stem `arch`
     yield (
         "group_document_parts",
         {
@@ -885,8 +843,6 @@ def _split_group_scenarios():
 
 def _asymmetry_scenarios():
     """The deliberate lopsidedness of the rules, pinned one by one."""
-    # a split-named *photo* does not form a group: the split branch demands a
-    # video, so it falls through to the album
     yield (
         "split_named_photos_fall_to_the_album",
         {"ops": [("upload", "photo", f"shot.jpg.{i:03d}") for i in range(1, 4)]},
@@ -895,8 +851,6 @@ def _asymmetry_scenarios():
         "split_named_photos_fill_an_album",
         {"ops": [("upload", "photo", f"shot.jpg.{i:03d}") for i in range(1, 11)]},
     )
-    # a document never joins the album -- only a group, and only when its name
-    # matches the split pattern
     yield (
         "plain_documents_are_never_tracked",
         {"ops": [("upload", "document", f"file{i}.rar") for i in range(4)]},
@@ -909,7 +863,6 @@ def _asymmetry_scenarios():
         "split_named_audio_is_never_tracked",
         {"ops": [("upload", "audio", f"song.mp3.{i:03d}") for i in range(1, 4)]},
     )
-    # with grouping off nothing is tracked at all
     yield "grouping_off_photos", {"media_group": False, "ops": _photos(12)}
     yield (
         "grouping_off_split_videos",
@@ -918,7 +871,6 @@ def _asymmetry_scenarios():
             "ops": [("upload", "video", f"m.mkv.{i:03d}") for i in range(1, 12)],
         },
     )
-    # `_media_dict` only ever grows a videos and a documents bucket
     yield (
         "track_every_kind_directly",
         {
@@ -954,7 +906,6 @@ def _asymmetry_scenarios():
             ]
         },
     )
-    # a bucket of one is never sent and never dropped: it outlives the task
     yield (
         "bucket_of_one_survives_every_flush",
         {
@@ -985,8 +936,6 @@ def _flush_scenarios():
             + [("flush", "task")]
         },
     )
-    # `where=""` lets the error reach the per-file handler; a named `where`
-    # swallows it and logs instead
     yield (
         "flush_error_propagates_when_unnamed",
         {"script": {"send_media_group": [RPCError("no rights")]}, "ops": two_parts
@@ -1006,7 +955,6 @@ def _flush_scenarios():
             + [("flush", "task")],
         },
     )
-    # a group that did not go through keeps its bucket
     yield (
         "unsent_group_keeps_its_bucket",
         {"script": {"send_media_group": [None]}, "ops": two_parts + [("flush",)]},
@@ -1018,7 +966,6 @@ def _flush_scenarios():
             "ops": two_parts + [("flush",), ("flush", "task")],
         },
     )
-    # cancelled mid-task: the guarded send answers None without calling out
     yield (
         "flush_after_cancel_sends_nothing",
         {"ops": two_parts + [("cancel",), ("flush", "task")]},
@@ -1034,8 +981,6 @@ def _flush_scenarios():
             "ops": two_parts + [("flush",)],
         },
     )
-    # the album is cleared before the send can fail, so a rejected album is
-    # simply lost from the bookkeeping
     yield (
         "album_cleared_before_a_failing_send",
         {
@@ -1073,7 +1018,6 @@ def _flush_scenarios():
             "ops": two_parts + [("finish",)],
         },
     )
-    # a bucket of one is skipped, but that must not stop the buckets after it
     yield (
         "flush_skips_a_lone_bucket_and_sends_the_next",
         {
@@ -1085,8 +1029,6 @@ def _flush_scenarios():
             ]
         },
     )
-    # a full group whose send never landed stays at ten, and the eleventh part
-    # does not re-trigger the send: the trigger is `== 10`, not `>= 10`
     yield (
         "group_of_ten_unsent_then_an_eleventh_part",
         {
@@ -1168,7 +1110,6 @@ def _bookkeeping_scenarios():
         "base_msg_is_dropped_once_the_album_goes_out",
         {"base_msg": True, "ops": two + [("send_album",)]},
     )
-    # `_upload_file` keeps the base message alive while anything is pending
     yield (
         "base_msg_survives_a_pending_album",
         {"base_msg": True, "ops": _photos(1)},
@@ -1185,7 +1126,6 @@ def _bookkeeping_scenarios():
         "base_msg_dropped_after_a_plain_document",
         {"base_msg": True, "ops": [("upload", "document", "file.rar")]},
     )
-    # the group client differs from the send client under hybrid leech
     yield (
         "group_client_under_user_session",
         {"user_session": True, "ops": two + [("send_album",)]},
@@ -1198,8 +1138,6 @@ def _bookkeeping_scenarios():
             "ops": two + [("send_album",)],
         },
     )
-    # a group send that raises BadRequest after the key was stamped: the retry
-    # decision reads that key, so where it is stamped is observable
     yield (
         "group_send_bad_request_retries_as_document",
         {
@@ -1219,12 +1157,10 @@ def _bookkeeping_scenarios():
 def _hold_scenarios():
     """`_last_msg_in_group`: the stale hold the next file has to resolve."""
     held = [("upload", "video", "movie.mkv.001")]
-    # the next file continues the same split group, so nothing is flushed
     yield (
         "hold_continues_into_the_same_stem",
         {"ops": held + [("upload_one", "/tmp/task/movie.mkv.002")]},
     )
-    # ... an unrelated file forces the group out first
     yield (
         "hold_broken_by_an_unrelated_split_name",
         {"ops": held + [("upload_one", "/tmp/task/other.mkv.001")]},
@@ -1233,7 +1169,6 @@ def _hold_scenarios():
         "hold_broken_by_a_plain_name",
         {"ops": held + [("upload_one", "/tmp/task/plain.jpg")]},
     )
-    # two parts held, then broken: the group is big enough to go out
     yield (
         "hold_of_two_broken_sends_the_group",
         {
@@ -1252,7 +1187,6 @@ def _hold_scenarios():
         "hold_cleared_even_when_nothing_is_flushed",
         {"ops": held + [("upload_one", "/tmp/task/movie.mkv.002")] * 2},
     )
-    # a pending album is not what the hold is about, so it is left alone
     yield (
         "hold_ignores_a_pending_album",
         {"ops": _photos(2) + [("upload_one", "/tmp/task/plain.jpg")]},
@@ -1267,8 +1201,6 @@ def _hold_scenarios():
             ]
         },
     )
-    # a held document group is continued by its own stem too, so the stems the
-    # hold is checked against come from every bucket, not just the videos
     yield (
         "hold_continues_into_the_same_document_stem",
         {
@@ -1279,8 +1211,6 @@ def _hold_scenarios():
             ]
         },
     )
-    # a group that fills up leaves no hold behind, even though the part before
-    # it did -- the hold in between is settled by an unrelated file
     yield (
         "a_filled_group_leaves_no_hold",
         {
@@ -1306,8 +1236,6 @@ def _hold_scenarios():
         "hold_after_cancel",
         {"ops": held + [("cancel",), ("upload_one", "/tmp/task/plain.jpg")]},
     )
-    # once the hold is cleared the bucket it left behind is nobody's business:
-    # a later unrelated file must not flush it, because only a hold does that
     yield (
         "cleared_hold_leaves_the_bucket_alone",
         {
@@ -1354,8 +1282,6 @@ def _key_scenarios():
         "send_one_key_once_cancelled",
         {"ops": [("cancel",), ("send_one", "video", "movie.mkv.001")]},
     )
-    # the probe cannot read the file, so it goes out as a document -- and comes
-    # back a video, which is the bucket the retry has to be judged on
     yield (
         "send_one_key_when_telegram_reclassifies_a_document",
         {
@@ -1367,8 +1293,6 @@ def _key_scenarios():
         "send_one_key_when_a_reclassified_document_is_not_a_part",
         {"sent_as": ["video"], "ops": [("send_one", "document", "movie.mkv")]},
     )
-    # ... and the key has to be settled *before* the group is sent, because the
-    # group send is what fails and the handler reads the key
     yield (
         "reclassified_document_key_survives_a_failing_group_send",
         {
@@ -1416,15 +1340,6 @@ def _settings_scenarios():
     )
 
 
-# --------------------------------------------------------------------------
-# where the batching is called from
-# --------------------------------------------------------------------------
-
-# The scenarios reach every batching path except the forced album at the
-# screenshot directory boundary, which lives in `upload()` -- a method that
-# walks a real directory tree. Comparing the call sites in the source closes
-# that gap: a batching call that moved to another method, or vanished, fails the
-# gate even though no scenario reaches it.
 _OLD_CALLS = {
     "_send_album": "album",
     "_flush_media_groups": "flush",
@@ -1441,9 +1356,6 @@ _NEW_CALLS = {
     "track": "track",
 }
 
-# The bodies that moved to `media_group_batcher.py`. Their internal calls to
-# each other went with them, so the check looks at the uploader's own callers
-# only -- everything else in the mapping must match exactly.
 _MOVED_OUT = frozenset(_OLD_CALLS)
 
 
@@ -1508,9 +1420,6 @@ def check_call_sites():
             print(f"        old={old.get(name)}")
             print(f"        new={new.get(name)}")
     return False
-
-
-# --------------------------------------------------------------------------
 
 
 LABELS = ("outcome", "calls", "sleeps", "logs", "state")

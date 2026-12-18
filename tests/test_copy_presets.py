@@ -39,9 +39,6 @@ OTHER = -1009876543210
 USER = 42
 
 
-# ── the rules the menu and the resolver share ───────────────────────
-
-
 @pytest.mark.parametrize("name", ["anime", "a", "Raw_01", "with-dash", "x" * 24])
 def test_a_usable_preset_name_is_accepted(name):
     assert valid_name(name) is True
@@ -146,9 +143,6 @@ def test_more_destinations_than_fit_are_refused_whole():
     assert "room for 1" in error
 
 
-# ── a stored destination becomes a target ──────────────────────────
-
-
 @pytest.mark.parametrize(
     "entry, expected",
     [
@@ -168,9 +162,6 @@ def test_pm_resolves_to_the_chat_of_whoever_asked():
     reader of a preset is not always its owner."""
     assert as_dump_target("pm", USER) == (USER, None)
     assert as_dump_target("pm", 99) == (99, None)
-
-
-# ── fakes for the resolver half ─────────────────────────────────────
 
 
 def _chat(chat_id=DEST, kind="CHANNEL", is_admin=True):
@@ -230,8 +221,6 @@ def dest(monkeypatch):
         return answer
 
     state = {"chat": [], "member": [], "reach": [], "calls": calls}
-    # The lookups the copy-target check makes live in ``dest_chat`` now; the
-    # resolver only calls into it, so that is the module to script.
     monkeypatch.setattr(dc, "get_dest_chat", get_dest_chat)
     monkeypatch.setattr(dc, "get_dest_member", get_dest_member)
     monkeypatch.setattr(dc, "can_reach_dest", can_reach_dest)
@@ -247,9 +236,6 @@ def _with_preset(name="anime", entries=(f"{DEST}|12",), **overrides):
         user_dict={"COPY_PRESETS": {"anime": list(entries)}},
         **overrides,
     )
-
-
-# ── naming a preset ─────────────────────────────────────────────────
 
 
 async def test_a_task_without_the_flag_is_left_alone(dest):
@@ -295,9 +281,6 @@ async def test_nothing_is_looked_up_before_the_name_is_known(dest):
     assert dest["calls"] == []
 
 
-# ── what the preset becomes ─────────────────────────────────────────
-
-
 async def test_a_preset_becomes_the_tasks_copy_destinations(dest):
     listener = _with_preset(entries=(f"{DEST}|12", "pm"))
 
@@ -334,9 +317,6 @@ async def test_every_destination_starts_with_nothing_sent_to_it(dest):
     await listener._resolve_copy_preset()
 
     assert listener.clone_dump_chats[(DEST, 12)] == {"last_sent_msg": None}
-
-
-# ── the bot's rights decide, and they decide before the download ────
 
 
 async def test_the_bot_is_the_account_that_gets_checked(dest):
@@ -412,9 +392,6 @@ async def test_a_failed_destination_leaves_the_earlier_ones_unused(dest):
         await listener._resolve_copy_preset()
 
     assert listener.clone_dump_chats == {}
-
-
-# ── the limits the editor enforces ──────────────────────────────────
 
 
 def test_the_advertised_limits_are_five_each():

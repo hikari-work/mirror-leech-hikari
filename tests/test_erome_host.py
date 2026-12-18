@@ -166,7 +166,6 @@ def _profile_body():
     }
 
 
-# ── matching ─────────────────────────────────────────────────────────
 def test_matches_the_host_and_its_subdomains(erome):
     assert erome.is_erome_link("https://www.erome.com/a/FVJdknNf")
     assert erome.is_erome_link("https://erome.com/a/FVJdknNf")
@@ -174,7 +173,6 @@ def test_matches_the_host_and_its_subdomains(erome):
     assert not erome.is_erome_link("https://erome.com.evil.test/a/FVJdknNf")
 
 
-# ── the descriptor the direct downloader consumes ────────────────────
 def test_album_keeps_images_and_videos_in_one_folder(erome, monkeypatch):
     session = _Session(_Resp(_album_body()))
     monkeypatch.setattr(erome, "Session", lambda: session)
@@ -195,7 +193,6 @@ def test_album_keeps_images_and_videos_in_one_folder(erome, monkeypatch):
             "headers": ["Referer: https://www.erome.com/"],
         },
     ]
-    # the album URL travels in ``q``, untouched
     assert session.params[0]["q"] == "https://www.erome.com/a/FVJdknNf"
 
 
@@ -204,7 +201,6 @@ def test_profile_files_keep_their_album_folder(erome, monkeypatch):
     resolved = erome.erome("https://www.erome.com/Some_Uploader")
     assert resolved["title"] == "Some Uploader"
     assert [entry["path"] for entry in resolved["contents"]] == ["AAA111", "BBB222"]
-    # same file name in two albums must not collapse into one file
     assert {entry["filename"] for entry in resolved["contents"]} == {"clip.mp4"}
 
 

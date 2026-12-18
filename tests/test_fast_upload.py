@@ -151,13 +151,8 @@ def tiny(monkeypatch):
 
 def _write(tmp_path, size, name="big.bin"):
     path = tmp_path / name
-    # Not all one byte: a part that got duplicated or reordered has to be
-    # visible in the reassembled file, and zeros would hide both.
     path.write_bytes(bytes((i * 7 + 13) % 251 for i in range(size)))
     return path
-
-
-# --- what this module declines to handle ---
 
 
 async def test_small_file_falls_back(tmp_path, fallback):
@@ -208,12 +203,7 @@ async def test_falls_back_when_no_session_opens(tmp_path, fallback, tiny):
     assert fallback == [(str(path), None, 0)]
 
 
-# --- the fast path ---
-
-
 async def test_every_byte_goes_up_once_in_order(tmp_path, fallback, tiny):
-    # Five full parts and a short one, expressed as a fraction of a part so the
-    # count stays six whatever the part size is.
     size = fast_upload._PART_SIZE * 5 + fast_upload._PART_SIZE // 3
     path = _write(tmp_path, size)
     sessions = _make_sessions(4)
@@ -294,8 +284,6 @@ class _InvertingPool:
 
     def submit(self, func, *args, **kwargs):
         self._n += 1
-        # Sawtooth rather than a plain countdown: it has to keep inverting for
-        # as many parts as the test cares to upload, not just the first few.
         delay = 0.02 * (7 - self._n % 8) / 8
         return self._pool.submit(self._after, delay, func, *args, **kwargs)
 
@@ -366,7 +354,6 @@ async def test_oversize_file_is_refused(tmp_path, fallback, monkeypatch):
     monkeypatch.setattr(fast_upload, "_BIG_FILE", 16)
     path = _write(tmp_path, 64)
     client = _Client(sessions=_make_sessions(1))
-    # 2000 MiB for a plain account; pretend the file is past it.
     monkeypatch.setattr(
         fast_upload.os.path, "getsize", lambda _p: 2001 * 1024 * 1024
     )
@@ -381,12 +368,8 @@ async def test_premium_gets_the_larger_limit(tmp_path, fallback, monkeypatch):
     monkeypatch.setattr(
         fast_upload.os.path, "getsize", lambda _p: 2001 * 1024 * 1024
     )
-    # Reading stops at the real end of the file, so this uploads and returns.
     result = await fast_upload._save_file(client, str(path))
     assert result.parts == 4002
-
-
-# --- the session pool ---
 
 
 async def test_pool_is_opened_once_and_reused(tmp_path, fallback, tiny):
@@ -422,7 +405,7 @@ async def test_discard_closes_and_forgets(tmp_path, fallback, tiny):
 
     assert all(s.stopped for s in sessions)
     assert client not in fast_upload._pools
-    await fast_upload.discard(client)  # must be safe twice
+    await fast_upload.discard(client)
 
 
 async def test_purepath_is_accepted(tmp_path, fallback, tiny):
@@ -431,16 +414,6 @@ async def test_purepath_is_accepted(tmp_path, fallback, tiny):
     result = await fast_upload._save_file(client, PurePath(str(path)))
     assert result.parts == 2
     assert not fallback
-
-
-# --- what a connection that stopped answering must not be able to do ---
-#
-# Every wait these cover used to be unbounded. A hang there is not a slow
-# upload: the task keeps the upload slot it was given, and with ``QUEUE_UPLOAD``
-# at one every later upload waits behind it -- for hours, with nothing logged,
-# because a coroutine parked on a socket raises nothing and prints no traceback.
-# Production sat in exactly that state: no bytes read off disk, no bytes on the
-# wire, no error, two tasks queued behind one that had stopped moving.
 
 
 async def test_a_pool_that_will_not_open_still_uploads(
@@ -538,8 +511,6 @@ async def test_a_datacenter_is_asked_again_once_the_refusal_expires(
     await asyncio.wait_for(fast_upload._save_file(client, str(path)), timeout=5)
     assert len(asked) == 1
 
-    # Asking again is what a live route needs; only the delay was standing in
-    # the way. ``loop.time`` is monotonic and well clear of zero by now.
     fast_upload._refused_until[client][2] = 0.0
     await asyncio.wait_for(fast_upload._save_file(client, str(path)), timeout=5)
 
@@ -620,9 +591,6 @@ async def test_the_file_is_closed_before_the_pool_is_dropped(
 
     assert handles, "the test did not observe the upload's own file handle"
     assert seen == [True], "the pool was dropped while the file was still open"
-
-
-# --- installation ---
 
 
 def test_install_is_idempotent_and_reversible(monkeypatch):

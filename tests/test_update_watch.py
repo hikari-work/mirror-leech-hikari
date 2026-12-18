@@ -83,9 +83,6 @@ def _pending(monkeypatch):
     monkeypatch.setattr(uw, "_pending_branch", "main")
 
 
-# ── detection ───────────────────────────────────────────────────────
-
-
 async def test_without_an_upstream_branch_nothing_is_looked_up(monkeypatch):
     monkeypatch.setattr(Config, "UPSTREAM_REPO", "")
     calls = _git(monkeypatch)
@@ -135,9 +132,6 @@ async def test_the_pending_state_names_the_branch_and_the_commit(monkeypatch):
     assert uw._pending_commit == REMOTE
 
 
-# ── restarting ──────────────────────────────────────────────────────
-
-
 async def test_a_current_checkout_never_restarts(monkeypatch):
     hook, called = _failures()
     monkeypatch.setattr(uw, "restart_hook", hook)
@@ -163,8 +157,6 @@ async def test_the_restart_happens_as_soon_as_no_task_is_left(monkeypatch):
 
     assert await uw.restart_if_idle() is True
     assert called == [True]
-    # the second caller -- the periodic pass, or another finishing task --
-    # must not start a second restart
     assert await uw.restart_if_idle() is False
     assert called == [True]
 

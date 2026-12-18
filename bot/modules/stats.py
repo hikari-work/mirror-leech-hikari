@@ -47,11 +47,6 @@ async def bot_stats(_, message):
     total, used, free, disk = disk_usage("/")
     swap = swap_memory()
     memory = virtual_memory()
-    # No ``interval``: psutil answers a sampled read by *sleeping* for it, and
-    # this runs on the one event loop every task in the bot shares. Two sampled
-    # reads here froze every other user's progress for two full seconds. The
-    # unsampled form returns at once, averaging over the gap since the last
-    # call -- which is the more honest number for a status line anyway.
     per_cpu = cpu_percent(percpu=True)
     per_cpu_str = " | ".join([f"CPU{i+1}: {round(p)}%" for i, p in enumerate(per_cpu)])
     stats = f"""

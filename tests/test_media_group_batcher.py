@@ -62,12 +62,8 @@ class FakeSender:
         self.anchor = FakeMessage(registry=self.registry)
         self._group_answers = list(group_answers or [])
         self._resolve_as = list(resolve_as or [])
-        # Whether the anchor the batcher just filed is one the album's own
-        # client can use. True is the upload with no user session behind it.
         self._reusable = reusable
         self._resolve_none = resolve_none
-        # How many fetches were open at once, which is what tells a gathered
-        # round of them from a serial one.
         self.in_flight = 0
         self.peak_in_flight = 0
 
@@ -84,8 +80,6 @@ class FakeSender:
         self.in_flight += 1
         self.peak_in_flight = max(self.peak_in_flight, self.in_flight)
         try:
-            # yields once so the other fetches of the same round can start,
-            # which is what makes an overlap visible
             await sleep(0)
             if self._resolve_none:
                 return None
@@ -146,9 +140,6 @@ async def _upload(batcher, sender, kind, name):
     bucket = batcher.classify(o_path)
     await batcher.track(o_path)
     return bucket
-
-
-# --- filing: which pile a sent message lands in ----------------------------
 
 
 @pytest.mark.asyncio
@@ -230,9 +221,6 @@ async def test_grouping_off_files_nothing():
     assert batcher._media_dict == {"videos": {}, "documents": {}}
 
 
-# --- the bucket is settled before anything can fail ------------------------
-
-
 def test_classify_files_nothing_by_itself():
     """It is asked before the send, so it must have no effect of its own."""
     batcher, sender = _make()
@@ -262,9 +250,6 @@ async def test_the_bucket_is_known_even_when_the_filing_fails():
         await batcher.track(f"{DIR}/big.mkv.010")
 
 
-# --- queueing: holding parts until the group is full ----------------------
-
-
 @pytest.mark.asyncio
 async def test_a_part_holds_its_group_until_it_is_full():
     batcher, sender = _make()
@@ -289,9 +274,6 @@ async def test_the_tenth_part_sends_the_group():
     assert len(sender.groups_sent) == 1
     assert len(sender.groups_sent[0]) == 10
     assert {name for name, _cap in sender.groups_sent[0]} == {"InputMediaVideo"}
-    # a group that went out is forgotten -- but the hold the ninth part left
-    # still stands, and it is the next file that settles it. Harmlessly: the
-    # flush it may trigger finds nothing left to send.
     assert batcher._media_dict["videos"] == {}
     assert batcher._holding is True
 
@@ -315,9 +297,6 @@ async def test_documents_are_sent_as_documents():
         await _upload(batcher, sender, "document", f"arch.part{i}.rar")
 
     assert {name for name, _cap in sender.groups_sent[0]} == {"InputMediaDocument"}
-
-
-# --- the album -------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -392,9 +371,6 @@ async def test_an_album_that_never_landed_is_not_retired():
 
     assert await batcher.send_album() is None
     assert sender.retired == []
-
-
-# --- the messages an album is built from -----------------------------------
 
 
 @pytest.mark.asyncio
@@ -476,9 +452,6 @@ async def test_a_bucket_kept_after_a_refused_send_is_still_sendable():
     assert len(sender.retired) == 1
 
 
-# --- flushing what is left -------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_a_group_of_one_is_neither_sent_nor_dropped():
     batcher, sender = _make()
@@ -554,9 +527,6 @@ async def test_a_sent_bucket_is_forgotten():
     assert len(sender.retired[0][0]) == 2
 
 
-# --- the hold the next file has to settle ---------------------------------
-
-
 @pytest.mark.asyncio
 async def test_a_continued_stem_keeps_the_group_waiting():
     batcher, sender = _make()
@@ -602,7 +572,6 @@ async def test_nothing_held_back_means_nothing_to_settle():
 
     await batcher.release_unless_continued("/tmp/task/plain.jpg")
 
-    # a pending album is not what the hold is about
     assert sender.groups_sent == []
     assert len(batcher._album_msgs) == 2
 

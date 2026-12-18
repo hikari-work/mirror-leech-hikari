@@ -113,7 +113,6 @@ def _waitable(key, attempt, wait, waited) -> bool:
     """Whether to sit out a flood of *wait* seconds instead of falling back."""
     if key in _cache:
         return attempt < ATTEMPTS and wait <= MAX_FLOOD_WAIT
-    # nothing to fall back on: waiting beats failing the task
     return waited + wait <= MAX_FLOOD_TOTAL
 
 
@@ -134,8 +133,6 @@ def _fall_back(key, what, error):
         f"Telegram is rate limiting the check of {what} ({error}); "
         "reusing the last known answer"
     )
-    # asking again while the flood lasts only feeds it, and the answer we have
-    # is the answer -- it just aged
     entry["at"] = monotonic()
     return entry["value"]
 
@@ -153,8 +150,6 @@ async def _ask(key, call, what, on_definite) -> Any:
         try:
             value = await call()
         except (FloodWait, FloodPremiumWait) as f:
-            # floor the accounting at a second: a stream of zero-second waits
-            # would otherwise never spend the budget
             wait = max(float(getattr(f, "value", 0) or 0), 1.0)
             if not _waitable(key, attempt, wait, waited):
                 return _fall_back(key, what, f)
@@ -186,8 +181,6 @@ async def _lookup(key, call, what, on_definite=_RAISE) -> Any:
     _recent_failure(key)
     lock = _locks.setdefault(key, Lock())
     async with lock:
-        # a sibling task may have answered it while this one queued on the lock;
-        # without this every task of a batch that started together still asks
         value = _fresh(key)
         if value is not _MISS:
             return value
@@ -242,8 +235,6 @@ async def can_reach_dest(client, chat_id) -> bool:
     )
 
 
-# A destination the bot can post many files into and clean up after; anything
-# else (a PM, most of all) is handled as a plain chat.
 GROUP_CHAT_TYPES = ("SUPERGROUP", "CHANNEL", "GROUP", "FORUM")
 
 

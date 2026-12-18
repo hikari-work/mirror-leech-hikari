@@ -12,9 +12,6 @@ from __future__ import annotations
 
 import pytest
 
-# The ``vidara`` fixture lives in conftest.py: test_vidara_folder.py loads the
-# same module the same way.
-
 
 class _Resp:
     def __init__(self, status, payload, headers=None, text="", url=""):
@@ -93,9 +90,6 @@ class _MintSession(_Session):
         return _Resp(200, {"streaming_url": self.stream})
 
 
-# ── which answers are retryable ──────────────────────────────────────
-
-
 def test_rate_limit_is_retryable(vidara):
     session = _Session(_Resp(429, {"success": False, "error": "slow down"},
                              {"Retry-After": "4"}))
@@ -146,9 +140,6 @@ def test_connection_error_is_retryable(vidara):
     assert reason == "OSError"
 
 
-# ── backoff ──────────────────────────────────────────────────────────
-
-
 def test_retry_delay_backs_off_and_stays_capped(vidara):
     assert 2 <= vidara.vidara_retry_delay(1) <= 3.5
     assert 4 <= vidara.vidara_retry_delay(2) <= 5.5
@@ -157,16 +148,12 @@ def test_retry_delay_backs_off_and_stays_capped(vidara):
 
 def test_retry_delay_honours_retry_after(vidara):
     assert 6 <= vidara.vidara_retry_delay(1, "6") <= 7.5
-    # a header the gateway sent as a date, or as nonsense, must not raise
     assert 2 <= vidara.vidara_retry_delay(1, "Wed, 21 Oct 2015 07:28:00 GMT") <= 3.5
 
 
 def test_retry_delay_is_jittered(vidara):
     delays = {round(vidara.vidara_retry_delay(1), 6) for _ in range(20)}
     assert len(delays) > 1
-
-
-# ── the retry loop ───────────────────────────────────────────────────
 
 
 def test_resolve_retries_a_rate_limit_then_succeeds(vidara, monkeypatch):
@@ -233,7 +220,6 @@ def test_handler_retries_a_rate_limit_then_returns_an_ytdlp_link(vidara, monkeyp
 
     assert resolved["ytdlp"] is True
     assert resolved["link"] == "https://cdn.test/master.m3u8"
-    # two scrapes plus the playlist probe
     assert session.calls == 3
 
 
@@ -247,7 +233,6 @@ def test_handler_does_not_retry_a_dead_link(vidara, monkeypatch):
 
     assert session.calls == 1
 
-# ── the token, and which IP may use it ───────────────────────────────
 
 def test_resolve_mints_the_stream_here_not_at_the_gateway(vidara, monkeypatch):
     """The CDN token is signed for the IP that minted it, and answers 404 from

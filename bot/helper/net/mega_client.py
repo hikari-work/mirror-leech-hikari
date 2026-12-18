@@ -27,18 +27,10 @@ BLOCK = 16
 _API_ATTEMPTS = 4
 _MAX_RETRY_DELAY = 30
 
-# Statuses that mean "come back later", not "this link is gone". Failing fast on
-# a rate limit is what turned a bulk into a pile of dead links: the gateway was
-# only asking us to slow down.
 _RETRY_STATUSES = (408, 425, 429, 500, 502, 503, 504)
 
-# The gateway also reports a rate limit as HTTP 200 with success: false.
 _RATE_LIMIT_HINTS = ("rate limit", "rate-limit", "too many request", "slow down")
 
-
-# ---------------------------------------------------------------------------
-# Gateway error
-# ---------------------------------------------------------------------------
 
 class MegaApiError(Exception):
     """An error response from the gateway or CDN."""
@@ -47,10 +39,6 @@ class MegaApiError(Exception):
         self.message = message
         super().__init__(f"{message} ({context})" if context else message)
 
-
-# ---------------------------------------------------------------------------
-# base64url helpers (Mega uses unpadded base64url throughout)
-# ---------------------------------------------------------------------------
 
 def b64url_decode(value):
     """Decode Mega's unpadded base64url."""
@@ -61,10 +49,6 @@ def b64url_decode(value):
 def b64url_encode(raw):
     return b64encode(raw).decode().replace("+", "-").replace("/", "_").rstrip("=")
 
-
-# ---------------------------------------------------------------------------
-# AES-CTR stream (byte-stream decryption — unchanged)
-# ---------------------------------------------------------------------------
 
 def _aes_ctr(key, counter):
     return Cipher(algorithms.AES(key), modes.CTR(counter)).decryptor()
@@ -85,10 +69,6 @@ def counter_at(nonce, offset):
     return bytes(nonce[:8]) + (offset // BLOCK).to_bytes(8, "big")
 
 
-# ---------------------------------------------------------------------------
-# Path sanitisation (names come from share owner — untrusted)
-# ---------------------------------------------------------------------------
-
 def _safe_name(name, fallback):
     cleaned = (name or "").replace("/", "_").replace("\\", "_").strip().strip(".")
     return cleaned or fallback
@@ -103,20 +83,16 @@ def _path_within(folders, parent, target):
     """
     segments = []
     node = parent
-    for _ in range(len(folders) + 1):  # bounded: a parent cycle would hang
+    for _ in range(len(folders) + 1):
         if node == target:
             return "/".join(reversed(segments))
         folder = folders.get(node)
         if not folder:
-            return None  # chain left the share without passing through target
+            return None
         segments.append(_safe_name(folder.get("name"), node))
         node = folder.get("parent") or ""
     return None
 
-
-# ---------------------------------------------------------------------------
-# Gateway HTTP helper
-# ---------------------------------------------------------------------------
 
 _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
@@ -200,8 +176,6 @@ async def _gateway_get(session, path, params, context):
             return body
         if attempt == _API_ATTEMPTS:
             break
-        # Every failure comes back with a delay to go with its reason; the one
-        # None is the one that arrives with a body, and that returned above.
         wait = delay or 0
         LOGGER.info(
             f"Mega gateway: {reason} while {context}, retrying in "
@@ -211,10 +185,6 @@ async def _gateway_get(session, path, params, context):
 
     raise MegaApiError(f"{reason} after {_API_ATTEMPTS} attempts", context)
 
-
-# ---------------------------------------------------------------------------
-# Public API: resolve / list / cdn_url
-# ---------------------------------------------------------------------------
 
 def _reconstruct_url(kind, handle, key):
     """Re-assemble a mega.nz share URL from its parsed parts.
@@ -247,7 +217,6 @@ def _normalise_file(f):
         "size": int(f.get("size") or 0),
         "aes_key": aes_key,
         "nonce": nonce,
-        # cdn url is only present for single-file links
         "cdn_url": f.get("url") or "",
     }
 
@@ -279,7 +248,6 @@ async def resolve_link(session, kind, handle, key):
             "files": [_normalise_file(f)] if f else [],
         }
 
-    # folder: files array in resolve response
     files = [_normalise_file(f) for f in (body.get("files") or [])]
     return {
         "kind": "folder",
@@ -305,8 +273,6 @@ async def list_folder(session, handle, key, target="", target_kind=""):
 
     nodes = body.get("files") or []
 
-    # Folder nodes arrive in their own array, but older gateway builds mixed
-    # them into "files" behind an is_folder flag - accept both.
     folders = {
         node["h"]: node
         for node in [*(body.get("folders") or []), *nodes]
@@ -336,7 +302,7 @@ async def list_folder(session, handle, key, target="", target_kind=""):
         if target:
             path = _path_within(folders, node.get("parent") or "", target)
             if path is None:
-                continue  # outside the requested subfolder
+                continue
         else:
             path = node.get("path") or ""
         files.append({

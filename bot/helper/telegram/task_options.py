@@ -107,8 +107,6 @@ OPTIONS: dict[str, Option] = {
     "-doc": Option("As doc", "as_doc", BOOL, group="format"),
     "-med": Option("As media", "as_med", BOOL, group="format"),
     "-su": Option("Stream", "stream_upload", BOOL, commands=("leech",)),
-    # /mirror goes to FTP whatever these say, so offering them would only allow
-    # a choice that is not one.
     "-s3": Option(
         "S3", "is_s3", BOOL, group="destination", commands=("leech", "ytdl")
     ),
@@ -128,9 +126,6 @@ or are their own prompt (``-t``, headers, debrid passwords).
 def options_for(command: str) -> list[str]:
     """The flags offered to *command*, in display order."""
     return [flag for flag, spec in OPTIONS.items() if command in spec.commands]
-
-
-# ── state ───────────────────────────────────────────────────────────
 
 
 def state_from(args: Any, command: str) -> dict[str, Any]:
@@ -187,8 +182,6 @@ def _split_size_error(text: str) -> str:
     try:
         size = get_size_bytes(text)
     except (ValueError, OverflowError):
-        # "infg" and an integer too long for a float reach the same refusal;
-        # letting the overflow out would kill the read that is waiting.
         size = 0
     if size > 0:
         return ""
@@ -202,9 +195,6 @@ def apply_state(state: dict[str, Any], args: Any) -> None:
     """Write the keyboard's state back onto the parsed args."""
     for flag, value in state.items():
         setattr(args, OPTIONS[flag].field, value)
-
-
-# ── rendering ───────────────────────────────────────────────────────
 
 
 def render(
@@ -233,8 +223,6 @@ def render(
         for flag in options_for(command):
             spec = OPTIONS[flag]
             if spec.kind != PRESET:
-                # A value flag answers with text; a toggle would write True over
-                # the str or int behind it.
                 action = "v" if spec.kind == VALUE else "t"
                 buttons.data_button(
                     _flag_label(state, flag), _data(user_id, f"{action}:{flag}")
@@ -268,7 +256,6 @@ def _flag_label(state: dict[str, Any], flag: str) -> str:
     if spec.kind == VALUE:
         return f"✏️ {spec.label}: {value}" if value else f"✏️ {spec.label}"
     if isinstance(value, str):
-        # a password for -e / -z or a count for -ss: on, but not printed back
         return f"{_mark(True)} {spec.label} 🔒"
     return f"{_mark(bool(value))} {spec.label}"
 
@@ -312,8 +299,6 @@ def _text(
             "You have no copy presets. Make one in User Settings -> Leech ->"
             " Copy Presets."
         )
-    # Both off is not "no format": it is the user's AS_DOCUMENT setting having
-    # the last word, which the two blank boxes cannot say on their own.
     if not state["-doc"] and not state["-med"]:
         lines.append("As doc / As media: unset, your upload setting decides.")
     lines.append(
@@ -342,9 +327,6 @@ def _active_parts(state: dict[str, Any]) -> list[str]:
 def _short(link: str) -> str:
     """A link short enough to sit in a one-line prompt."""
     return link if len(link) <= 80 else f"{link[:77]}..."
-
-
-# ── the exchange ────────────────────────────────────────────────────
 
 
 @dataclass
@@ -391,15 +373,8 @@ def offers_keyboard(listener: CommandTask, args: Any) -> bool:
     """
     if listener.is_rss or listener.bulk_child or args.is_bulk:
         return False
-    # A keyboard belongs to whoever typed the command, and a channel post or an
-    # anonymous admin has no such person: telegram names the chat as the author
-    # while answering the press with the real admin's id, so every button would
-    # come back "not yours". Those run as they did before instead of waiting out
-    # the expiry for a button nobody can press.
     if getattr(listener.message, "sender_chat", None) is not None:
         return False
-    # ``-i`` reads the parsed count rather than the task's copy of it: the two
-    # agree by now, and the count is what the command said.
     return args.multi <= 1 and not listener.multi_tag
 
 
@@ -415,10 +390,6 @@ async def ask_options(
     """
     if not offers_keyboard(listener, args):
         return True
-    # ``_apply_args`` writes the link back onto the task too, and by now the task
-    # may hold one the parser never saw -- a command sent as a reply carries its
-    # link in the message replied to, and only the reply resolver has read it.
-    # Syncing it here is what keeps the first re-apply from undoing that.
     args.link = listener.link
     presets = presets_of(listener.user_dict)
     state = state_from(args, command)
@@ -466,13 +437,10 @@ async def task_options_callback(client: Client, query: CallbackQuery) -> None:
     """
     parts = (query.data if isinstance(query.data, str) else "").split()
     if len(parts) != 3 or not parts[1].isdigit():
-        # data this handler did not write -- nothing to answer for, and nothing
-        # to act on. The three `startswith` branches below can trust `parts[2]`.
         await query.answer()
         return
     prompt = _prompt_of(query)
     if prompt is None:
-        # closed by a decision, or gone with a restart
         await query.answer("This keyboard is closed.", show_alert=True)
         return
     if int(parts[1]) != query.from_user.id:
@@ -489,7 +457,6 @@ async def task_options_callback(client: Client, query: CallbackQuery) -> None:
         await _close(query, prompt, run=action == "go")
         return
     if action in ("c", "b"):
-        # the copy destinations, and the way back from them
         prompt.view = PRESET_VIEW if action == "c" else MAIN_VIEW
         await query.answer()
         await _redraw(query_message(query), prompt)
@@ -507,21 +474,16 @@ async def _press_option(
     elif (
         kind == "t"
         and value in options_for(prompt.command)
-        # a keyboard drawn before the fix still says t: for these
         and OPTIONS[value].kind != VALUE
     ):
         toggle(prompt.state, value)
         if prompt.state[value] is True and OPTIONS[value].kind == EXTRA:
-            # Switched on, and what this flag can carry is a password the user
-            # may want to give it now -- the command line was the only way to
-            # before, and the task has not started yet.
             await _ask_value(client, query, prompt, value)
             return
     elif kind == "v" and value in options_for(prompt.command):
         await _ask_value(client, query, prompt, value)
         return
     else:
-        # an action, or a flag, that this keyboard never wrote
         await query.answer()
         return
     await query.answer()
@@ -555,8 +517,6 @@ async def _close(query: CallbackQuery, prompt: Prompt, run: bool) -> None:
     await query.answer()
     _forget(query)
     if run:
-        # Nothing left for it to say: the task's own status message is the next
-        # thing in the chat, and a second line about the keyboard is noise.
         await delete_message(query.message)
     else:
         await edit_message(query.message, "Task cancelled.")
@@ -596,8 +556,6 @@ async def _ask_value(
         else f"Reply to this message with the <code>{escape(spec.label)}</code>,"
         " or press a button below when you are done."
     )
-    # The keyboard stays under the ask: the buttons are what the sentence points
-    # at, and closing one while asking for the other leaves a dead end.
     _, buttons = render(
         prompt.state,
         prompt.presets,
@@ -609,18 +567,12 @@ async def _ask_value(
     await edit_message(query.message, f"{ask} Waiting {VALUE_TIMEOUT}s.", buttons)
     if prompt.reading is not None and not prompt.reading.done():
         if prompt.reading_flag == flag:
-            # One message answers one question: a second press on the same flag
-            # only refreshes the ask, and the read already running takes it.
             return
-        # The read in flight was opened by another flag, and would file this
-        # answer under that one. ``wait_for_reply`` drops its handler on cancel.
         prompt.reading.cancel()
     prompt.reading_flag = flag
     prompt.reading = get_running_loop().create_task(
         _catch_value(client, query_message(query), prompt, flag)
     )
-    # One turn of the loop, so the read has registered its message handler before
-    # this callback returns and the answer can arrive.
     await sleep(0)
 
 
@@ -640,7 +592,6 @@ async def _catch_value(
         )
         await _redraw(message, prompt, note)
         return
-    # What arrived is what the user typed, so it never reaches the log.
     LOGGER.info(f"Option {flag} took a value from the chat")
     error = set_value(prompt.state, flag, value)
     note = error or (
@@ -656,10 +607,6 @@ async def _redraw(message: Message, prompt: Prompt, note: str = "") -> None:
     never disagree: what the task will use is what the buttons say.
     """
     if pending.get((chat_of(message).id, message.id)) is not prompt:
-        # The keyboard was closed while this press was in flight -- Start was
-        # pressed during a value prompt, or the expiry passed. The task has
-        # moved on, and redrawing would hang live-looking buttons back on a
-        # message that is finished.
         return
     apply_state(prompt.state, prompt.args)
     prompt.listener.apply_options(prompt.args)

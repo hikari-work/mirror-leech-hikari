@@ -56,11 +56,9 @@ class CommandTask(TaskListener):
         self.options = options
         self.same_dir = same_dir
         self.bulk = bulk
-        # read by TaskConfig.__init__ to override the message-derived identity
         self._forced_mid = mid
         self._cmd_text = cmd_text
         super().__init__()
-        # after super(), which defaults it to False
         self.is_qbit = is_qbit
 
     def apply_options(self, args):
@@ -86,17 +84,6 @@ class CommandTask(TaskListener):
             setattr(self, attr, getattr(args, attr))
         self.folder_name = args.folder_name
         self.multi = args.multi
-        # The flags override the destination the config chose, and -s3 wins if
-        # both are given. Which of the two the user typed last is not something
-        # the parser records, so a rule that can be stated beats one that
-        # depends on the order of tokens. Writing all three cases -- rather than
-        # only the flagged ones -- is what lets this run more than once: the
-        # option keyboard re-applies the args after every toggle, and a task
-        # that was put on s3 by hand has to be able to come back off it.
-        # A command with a destination of its own (/mirror) comes first: its
-        # flags are not offered on the keyboard, so a flag reaching here would
-        # be one typed on the command line and silently overruled -- which is
-        # what forcing means, and the help says so.
         if self.forced_destination:
             self.destination = self.forced_destination
         elif args.is_s3:
@@ -106,18 +93,9 @@ class CommandTask(TaskListener):
         else:
             self.destination = self.configured_destination
         if self.destination != "tg":
-            # Both of these exist to feed the telegram uploader, and both do
-            # their work *during* the download: -su picks TelegramUploader
-            # inside DirectListener's streaming path, before any destination is
-            # chosen, and -ss moves a single-file download into a screenshot
-            # folder of its own, which is then no longer the folder the
-            # completion message links to. Turning them off is not politeness
-            # to a flag that would be ignored anyway -- leaving either on breaks
-            # the upload rather than the option.
             self.stream_upload = False
             self.screen_shots = False
 
-    # ── restart recovery ────────────────────────────────────────────
 
     async def record_active_task(
         self,
@@ -158,24 +136,13 @@ class CommandTask(TaskListener):
                     "schema": ACTIVE_TASK_SCHEMA,
                     "handler": handler,
                     "engine": engine,
-                    # What the engine files the job under, for the engines that
-                    # have such a thing: qBittorrent keeps the task id as its
-                    # tag. aria2 is matched on its ``dir`` instead, because a
-                    # magnet's gid changes the moment its metadata arrives.
                     "engine_tag": engine_tag,
-                    # The path as it was handed to the engine, not one computed
-                    # again on the way back: aria2 is re-attached by matching
-                    # this against the ``dir`` its downloads were added with.
                     "engine_dir": engine_dir,
                     "args": dump_args(args),
                     "cmd_text": self.cmd_text,
                     "folder_name": self.folder_name,
                     "multi": self.multi,
                     "multi_tag": self.multi_tag,
-                    # A resolved direct link is a dict carrying the file list,
-                    # the headers and the size, and rebuilding it means scraping
-                    # the page again -- possibly after the session that made it
-                    # work has expired.
                     "link": self.link,
                 },
             )

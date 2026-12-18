@@ -40,10 +40,6 @@ def wrap_with_retry[Client](obj: Client, max_retries: int = 3) -> Client:
 
 
 class TorrentManager:
-    # Both are built by ``initiate()`` during startup and never cleared, so they
-    # are annotated non-optional; the two assignments below are where that is
-    # momentarily untrue. Same trade as ``TgClient.bot``: typing them optional
-    # would push a None check onto every caller for a window none of them run in.
     aria2: Aria2WebsocketClient = None  # pyrefly: ignore[bad-assignment]
     qbittorrent: APIClient = None  # pyrefly: ignore[bad-assignment]
 

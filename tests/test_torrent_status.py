@@ -93,10 +93,8 @@ def aria2(monkeypatch):
         ("checkingDL", False, False, MirrorStatus.STATUS_CHECK),
         ("uploading", True, False, MirrorStatus.STATUS_SEED),
         ("stalledUP", True, False, MirrorStatus.STATUS_SEED),
-        # seeding is what makes an upload a seed, not the state alone
         ("uploading", False, False, MirrorStatus.STATUS_DOWNLOAD),
         ("stalledUP", False, False, MirrorStatus.STATUS_DOWNLOAD),
-        # and the queue flag outranks every state but nothing else
         ("checkingDL", False, True, MirrorStatus.STATUS_QUEUEDL),
     ],
 )
@@ -121,7 +119,6 @@ async def test_the_qbit_status_table(qbit, state, seeding, queued, expected):
         ({"seeder": "true"}, False, False, MirrorStatus.STATUS_DOWNLOAD),
         ({"status": "active"}, False, True, MirrorStatus.STATUS_QUEUEDL),
         ({"status": "active"}, True, True, MirrorStatus.STATUS_QUEUEUP),
-        # a waiting seeder is queued for upload, not for download
         ({"status": "waiting"}, True, False, MirrorStatus.STATUS_QUEUEUP),
     ],
 )

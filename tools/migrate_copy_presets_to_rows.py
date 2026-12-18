@@ -93,11 +93,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     for row in rows:
         uid, presets = row["user_id"], row["presets"]
         if not isinstance(presets, dict):
-            # A leftover "" or [] opinion: nothing to backfill, just remove it.
             _strip_key(pg, uid)
             continue
-        # Rows already present mean the runtime is authoritative -- drop the
-        # stale key without backfilling over the newer rows.
         has_rows = pg.execute(
             "SELECT 1 FROM copy_presets WHERE user_id = %s LIMIT 1", (uid,)
         ).fetchone()

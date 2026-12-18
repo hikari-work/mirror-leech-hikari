@@ -20,7 +20,6 @@ import pytest
 
 import bot.helper.download.mega_download as md
 
-# The file's own helper, and the seam the component builds its uploader at.
 SENT_WITHIN = 5
 
 
@@ -50,8 +49,6 @@ class RecordingUploader:
     """Stands in for ``TelegramUploader`` at the one place it is built."""
 
     built: list = []
-    # set by the fixture, and set again by the first file that goes out: the
-    # test that proves uploads overlap downloads hangs its second download on it
     first_send: Event
 
     def __init__(self, listener, path):
@@ -138,7 +135,6 @@ async def test_a_file_is_sent_while_its_sibling_still_downloads(
         str(tmp_path / "album" / "b.mkv"),
     ]
     assert uploader.finalized == 1
-    # the queued pipeline is never entered: that is the switch -su replaces
     assert listener.completed == 0
     assert listener.errors == []
 
@@ -180,7 +176,6 @@ async def test_a_file_that_failed_is_not_sent(monkeypatch, recorded, tmp_path):
 
     assert downloaded == ["bad.mkv", "a.mkv"]
     assert recorded.built[-1].sent == [str(tmp_path / "album" / "a.mkv")]
-    # what did land is what the task is measured by
     assert listener.size == 10
     assert listener.completed == 0
     assert listener.errors == []

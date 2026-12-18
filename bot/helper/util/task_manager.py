@@ -53,7 +53,6 @@ async def check_running_tasks(listener, state="dl") -> tuple[bool, Event]:
         ):
             dl_count = len(non_queued_dl)
             up_count = len(non_queued_up)
-            # Upload limit is enforced per destination chat, not globally.
             t_count = dl_count if state == "dl" else _chat_up_count(chat_id)
             is_over_limit = (
                 all_limit
@@ -94,7 +93,6 @@ async def start_from_queued():
     up_limit = Config.QUEUE_UPLOAD
     dl_limit = Config.QUEUE_DOWNLOAD
     async with queue_dict_lock:
-        # Uploads: limit is per destination chat, not global.
         if queued_up:
             for mid in list(queued_up.keys()):
                 if all_limit and len(non_queued_dl) + len(non_queued_up) >= all_limit:
@@ -104,7 +102,6 @@ async def start_from_queued():
                     continue
                 await start_up_from_queued(mid)
 
-        # Downloads: unchanged global limit behaviour.
         if queued_dl:
             for mid in list(queued_dl.keys()):
                 if all_limit and len(non_queued_dl) + len(non_queued_up) >= all_limit:

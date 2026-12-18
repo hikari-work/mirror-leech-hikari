@@ -21,8 +21,6 @@ from .._common import (
 )
 from ..registry import register
 
-# --- Streamtape ---
-
 _STREAMTAPE_DOMAINS = (
     "streamtape.com",
     "streamtape.cc",
@@ -65,8 +63,6 @@ def streamtape(url):
     return download_url
 
 
-# --- FileLions & StreamWish ---
-
 _FILELIONS_DOMAINS = (
     "filelions.co",
     "filelions.site",
@@ -88,8 +84,6 @@ def filelions_and_streamwish(url):
     parsed_url = urlparse(url)
     hostname = parsed_url.hostname
     scheme = parsed_url.scheme
-    # Left empty for a hostname neither list below claims, so such a host takes
-    # the "API is not provided" path instead of raising NameError.
     apiKey = ""
     apiUrl = ""
     if any(
@@ -157,9 +151,6 @@ def filelions_and_streamwish(url):
     raise DirectDownloadLinkException(f"ERROR: {error}")
 
 
-# --- StreamVid ---
-
-
 @register("streamvid.net", order=24)
 def streamvid(url: str):
     file_code = url.split("/")[-1]
@@ -213,9 +204,6 @@ def streamvid(url: str):
         raise DirectDownloadLinkException("ERROR: Something went wrong")
 
 
-# --- StreamHub ---
-
-
 @register("streamhub.ink", "streamhub.to", order=39)
 def streamhub(url):
     file_code = url.split("/")[-1]
@@ -245,9 +233,6 @@ def streamhub(url):
         if error := html.xpath('//div[@class="alert alert-danger"]/text()[2]'):
             raise DirectDownloadLinkException(f"ERROR: {error[0]}")
         raise DirectDownloadLinkException("ERROR: direct link not found!")
-
-
-# --- mp4upload ---
 
 
 @register("mp4upload.com", order=28)

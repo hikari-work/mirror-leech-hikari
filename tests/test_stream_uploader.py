@@ -43,12 +43,10 @@ def stream_module(monkeypatch):
     modules = {
         "bot": _stub("bot", LOGGER=_Logger()),
         "bot.helper": _pkg("bot.helper"),
-        # Real path, so the module is loaded from disk rather than stubbed.
         "bot.helper.upload": _pkg(
             "bot.helper.upload", str(root / "bot" / "helper" / "upload")
         ),
     }
-    # bot.__path__ has to allow the stubbed submodules above to resolve.
     modules["bot"].__path__ = []
     for name, mod in modules.items():
         monkeypatch.setitem(sys.modules, name, mod)
@@ -69,9 +67,7 @@ class FakeListener:
         self.same_dir = {} if same_dir is None else same_dir
         self.is_cancelled = False
         self.seed = False
-        # where the component leaves what it had to drop, for the task message
         self.stream_notices = []
-        # the flags a stream cannot honour, all at their unset values
         self.extract = False
         self.compress = False
         self.join = False
@@ -130,9 +126,6 @@ def _stream(module, listener=None, uploader=None, **kwargs):
     )
 
 
-# ── the consumer ────────────────────────────────────────────────────
-
-
 async def test_a_started_stream_sends_what_is_submitted(stream_module):
     uploader = FakeUploader()
     stream = _stream(stream_module, uploader=uploader)
@@ -158,7 +151,6 @@ async def test_the_next_upload_waits_for_the_previous_one(stream_module):
     await stream.submit("/d/b.mkv")
     await asyncio.sleep(0.01)
 
-    # the first upload is still in the sender, so the second has not started
     assert uploader.uploaded == []
     assert uploader.in_flight == 1
 
@@ -180,9 +172,9 @@ async def test_a_fast_producer_cannot_run_ahead_of_the_uploader(stream_module):
     assert await stream.start()
 
     await stream.submit("/d/a.mkv")
-    await asyncio.sleep(0)  # the consumer picks it up and starts sending
+    await asyncio.sleep(0)
     await stream.submit("/d/b.mkv")
-    await asyncio.sleep(0)  # taken off the queue, held while a.mkv sends
+    await asyncio.sleep(0)
     await stream.submit("/d/c.mkv")
 
     with pytest.raises(asyncio.TimeoutError):
@@ -202,9 +194,6 @@ async def test_a_failing_upload_does_not_stop_the_stream(stream_module):
     await stream.finalize()
 
     assert uploader.uploaded == ["/d/b.mkv"]
-
-
-# ── cancellation ────────────────────────────────────────────────────
 
 
 async def test_a_cancelled_task_keeps_draining_and_reports_nothing(stream_module):
@@ -232,7 +221,6 @@ async def test_a_cancelled_task_keeps_draining_and_reports_nothing(stream_module
     await asyncio.wait_for(stream.finalize(), 1)
     await asyncio.wait_for(blocked, 1)
 
-    # what was already in the sender went out; the rest was dropped
     assert uploader.uploaded == ["/d/a.mkv"]
     assert uploader.finalized == 0
 
@@ -258,9 +246,6 @@ async def test_a_stream_that_cannot_announce_itself_does_not_start(stream_module
     await stream.submit("/d/a.mkv")
 
     assert uploader.uploaded == []
-
-
-# ── what a stream cannot honour ─────────────────────────────────────
 
 
 async def test_the_flags_a_stream_skips_are_cleared_and_named(stream_module):
@@ -313,9 +298,6 @@ async def test_a_plain_stream_task_reports_nothing(stream_module):
 
     assert stream.notices == []
     await stream.drain()
-
-
-# ── same-dir groups ─────────────────────────────────────────────────
 
 
 async def test_a_stream_task_leaves_its_same_dir_group(stream_module):

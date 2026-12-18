@@ -22,14 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PACER = ROOT / "bot/helper/mirror_leech_utils/upload_utils/flood_pacer.py"
 UPLOADER = ROOT / "bot/helper/mirror_leech_utils/upload_utils/telegram_uploader.py"
 
-# (name, file, text to find, replacement). Each is one plausible way to get the
-# pacing subtly wrong while leaving code that still imports and runs.
 MUTANTS = [
-    # --- the policy constants ---
     ("cap raised", PACER, "_MAX_PACE = 4.0", "_MAX_PACE = 8.0"),
     ("calm shortened", PACER, "_CALM_FILES = 5", "_CALM_FILES = 4"),
     ("slack dropped", PACER, "FLOOD_SLACK = 1.3", "FLOOD_SLACK = 1.0"),
-    # --- how the gap opens ---
     (
         "first gap halved",
         PACER,
@@ -55,7 +51,6 @@ MUTANTS = [
         self._calm = 0""",
         "        self._pace = min(self._MAX_PACE, self._pace * 2 or 0.5)",
     ),
-    # --- how the gap closes ---
     (
         "decay is off by one",
         PACER,
@@ -101,7 +96,6 @@ MUTANTS = [
             return
         await sleep(self._pace)""",
     ),
-    # --- waiting out a flood ---
     (
         "cancel is only checked once",
         PACER,
@@ -154,7 +148,6 @@ MUTANTS = [
         """        for _ in range(1):
             if self._is_cancelled():""",
     ),
-    # --- the uploader's side of the seam ---
     (
         "the per-file sender stops sharing the widened gap",
         UPLOADER,
@@ -202,7 +195,6 @@ MUTANTS = [
             message_ids=message_id,
         )""",
     ),
-    # --- the call-site check's own subject ---
     (
         "the gap between files is never waited",
         UPLOADER,

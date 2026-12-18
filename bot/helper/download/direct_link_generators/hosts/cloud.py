@@ -13,9 +13,6 @@ from .._common import DirectDownloadLinkException
 from ..registry import register
 
 
-# The old chain tested the whole link here (`"yadi.sk" in link`), not just the
-# hostname, and yandex_disk() itself re-finds the URL inside whatever it is
-# handed -- so the predicate keeps looking at the full link.
 @register(predicate=lambda link: "yadi.sk" in link or "disk.yandex." in link, order=1)
 def yandex_disk(url: str) -> str:
     """Yandex.Disk direct link generator

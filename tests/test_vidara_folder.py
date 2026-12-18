@@ -45,7 +45,6 @@ class _FolderSession:
         for key, response in self._pages.items():
             if key in target:
                 if isinstance(response, list):
-                    # a scripted sequence: the last answer repeats
                     return response.pop(0) if len(response) > 1 else response[0]
                 return response
         return _Resp(404, {"success": False, "error": "folder not found"})
@@ -97,9 +96,6 @@ def _use(vidara, monkeypatch, pages):
     return session
 
 
-# ── recognising a folder link ────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "url, code",
     [
@@ -120,11 +116,7 @@ def test_folder_code_is_read_off_the_path(vidara, url, code):
 def test_folder_predicate_needs_both_a_vidara_host_and_an_f_path(vidara):
     assert vidara.is_vidara_folder_link("https://vidara.to/f/WIhdXPC")
     assert not vidara.is_vidara_folder_link("https://vidara.to/e/abc")
-    # a lookalike host with the same path shape is not Vidara
     assert not vidara.is_vidara_folder_link("https://notvidara.com/f/WIhdXPC")
-
-
-# ── the listing ──────────────────────────────────────────────────────
 
 
 def test_handler_expands_a_folder_into_its_videos(vidara, monkeypatch):
@@ -211,9 +203,6 @@ def test_an_empty_folder_is_reported_not_started(vidara, monkeypatch):
         vidara.vidara_folder_list("https://vidara.to/f/WIhdXPC")
 
 
-# ── subfolders ───────────────────────────────────────────────────────
-
-
 def test_subfolders_are_walked_and_keep_their_own_directory(vidara, monkeypatch):
     _use(
         vidara,
@@ -281,7 +270,6 @@ def test_a_dead_subfolder_costs_its_own_videos_only(vidara, monkeypatch):
     videos = vidara.vidara_folder_list("https://vidara.to/f/ROOT")["videos"]
 
     assert [entry["name"] for entry in videos] == ["clip"]
-    # the 404 for the subfolder is final, so it is asked for exactly once
     assert session.asked.count("https://vidara.to/f/GONE") == 1
 
 
@@ -328,9 +316,6 @@ def test_video_cap_trims_the_listing(vidara, monkeypatch):
     videos = vidara.vidara_folder_list("https://vidara.to/f/ROOT")["videos"]
 
     assert [entry["name"] for entry in videos] == ["c1", "c2"]
-
-
-# ── retrying the listing ─────────────────────────────────────────────
 
 
 def test_a_rate_limited_listing_is_retried(vidara, monkeypatch):

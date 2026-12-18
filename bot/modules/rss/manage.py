@@ -33,16 +33,8 @@ from .store import (
     save_user,
 )
 
-# ---------------------------------------------------------------------------
-# pause / resume / unsubscribe
-# ---------------------------------------------------------------------------
-
 
 async def get_user_id(title):
-    # Broken as written: `feeds` is that user's `{title: data}` map, so
-    # `feeds["title"]` looks for a subscription literally named "title" and
-    # raises KeyError instead. Left alone — a refactor commit is the wrong place
-    # to change what a sudo pausing someone else's feed does (Fase 10).
     async with rss_dict_lock:
         return next(
             (
@@ -68,9 +60,6 @@ def _resume(feeds, title):
 
 _MUTATIONS = {"unsubscribe": _drop, "pause": _pause, "resume": _resume}
 
-# The `paused` value that makes each request a no-op. `unsubscribe` is absent:
-# it is never a no-op. Compared against `bool(paused)`, not against `paused`
-# itself, because the old chain tested truthiness (`istate and ...`).
 _ALREADY = {"pause": True, "resume": False}
 
 
@@ -128,11 +117,6 @@ async def rss_update(_, message, pre_event, state):
     await update_rss_menu(pre_event)
 
 
-# ---------------------------------------------------------------------------
-# get items
-# ---------------------------------------------------------------------------
-
-
 async def _items_text(link, count) -> str:
     rss_d = feed.parse(await feed.fetch_text(link))
     item_info = ""
@@ -174,9 +158,6 @@ async def rss_get(_, message, pre_event):
         count = int(args[1])
         data = rss_dict[user_id].get(title, False)
         if data and count > 0:
-            # Sent outside the try: the handlers below edit this message, so a
-            # failure to send it has to fall through to the outer handler rather
-            # than land in one that needs it.
             status = await send_message(
                 message, f"Getting the last <b>{count}</b> item(s) from {title}"
             )
@@ -197,11 +178,6 @@ async def rss_get(_, message, pre_event):
         LOGGER.error(str(e))
         await send_message(message, f"Enter a valid value!. {e}")
     await update_rss_menu(pre_event)
-
-
-# ---------------------------------------------------------------------------
-# delete
-# ---------------------------------------------------------------------------
 
 
 @new_task

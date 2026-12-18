@@ -56,8 +56,6 @@ def _stub_modules():
             "bot.helper.progress.pornhub_status",
             PornHubStatus=lambda *args, **kwargs: object(),
         ),
-        # the stream component is loaded for real from disk, so the uploader it
-        # builds -- and only that -- is replaced
         "bot.helper.upload": _module("bot.helper.upload", package=True),
         "bot.helper.upload.telegram_uploader": _module(
             "bot.helper.upload.telegram_uploader",
@@ -86,8 +84,6 @@ def pornhub_dl(monkeypatch, tmp_path):
     ):
         monkeypatch.setitem(sys.modules, name, _module(name, package=True))
 
-    # the queue slot, the counters and the cancel path come from the shared base,
-    # and the file paths a stream hands over come from the hook
     _load(monkeypatch, "multi_video_download")
     _load(monkeypatch, "yt_dlp_hooks")
     _load(monkeypatch, "stream_uploader", where="upload")
@@ -126,19 +122,15 @@ async def test_a_channel_without_the_flag_uploads_at_the_end(pornhub_dl):
 
 async def test_a_streamed_channel_sends_each_video_as_it_lands(pornhub_dl):
     listener = _Listener(_channel("a.mp4", "b.mp4"), stream_upload=True)
-    # the container is yt-dlp's choice, so where the file ends up is not what
-    # the download asked for
     _FakeYoutubeDL.on_move = lambda dest: dest.replace(".mp4", ".mkv")
 
     await _run(pornhub_dl, listener)
 
-    # a channel of more than one video keeps its own directory, as it always has
     base = f"{pornhub_dl.path}/Chan"
     uploader = pornhub_dl.uploads.built[-1]
     assert uploader.sent == [f"{base}/a.mkv", f"{base}/b.mkv"]
     assert uploader.path == base
     assert uploader.finalized == 1
-    # the queued pipeline is never entered: that is the switch -su replaces
     assert listener.completed is False
     assert not listener.error
 

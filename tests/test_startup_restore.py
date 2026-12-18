@@ -104,9 +104,7 @@ async def test_a_user_whose_only_record_is_a_stored_file_comes_back(
     await startup.restore_users("bot")
 
     assert startup.user_data[777]["THUMBNAIL"] == "thumbnails/777.jpg"
-    # not just remembered: the file is on disk, which is what the wipe took
     assert (tmp_path / "thumbnails" / "777.jpg").read_bytes() == b"pixels"
-    # asked for with no prefix, which is what keeps the name three parts long
     assert wired.prefixes == [""]
 
 
@@ -127,7 +125,6 @@ async def test_a_stored_file_is_written_back_for_a_user_that_has_a_row(
         "THUMBNAIL": "thumbnails/5.jpg",
     }
     assert (tmp_path / "thumbnails" / "5.jpg").read_bytes() == b"five"
-    # and the row-less user beside them still lands
     assert startup.user_data[7] == {"THUMBNAIL": "thumbnails/7.jpg"}
     assert wired.blob_reads == ["users/5/THUMBNAIL", "users/7/THUMBNAIL"]
 

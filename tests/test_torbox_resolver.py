@@ -87,7 +87,6 @@ def torbox(monkeypatch):
     module = importlib.import_module(
         "bot.helper.download.torbox_resolver"
     )
-    # Never sleep between polls in tests.
     monkeypatch.setattr(module, "_POLL_INTERVAL", 0)
     return module
 
@@ -152,9 +151,6 @@ def downloading(**extra):
     }
 
 
-# ── magnet route ──────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_magnet_resolves_to_direct_links(torbox, monkeypatch):
     fake_api(
@@ -169,7 +165,6 @@ async def test_magnet_resolves_to_direct_links(torbox, monkeypatch):
     assert out["torbox_torrent_id"] == 55
     assert out["total_size"] == 300
     assert {c["filename"] for c in out["contents"]} == {"f0.mkv", "f1.mkv"}
-    # ``path`` keeps the full name so nested layouts survive the download.
     assert {c["path"] for c in out["contents"]} == {"dir/f0.mkv", "dir/f1.mkv"}
     assert all(c["url"].startswith("https://cdn/") for c in out["contents"])
 
@@ -201,7 +196,7 @@ async def test_magnet_without_id_fails_before_polling(torbox, monkeypatch):
     with pytest.raises(Exception, match="did not return torrent_id"):
         await torbox.torbox_resolve_magnet("magnet:?xt=urn:btih:abc")
 
-    assert len(calls) == 1  # only the create call
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
@@ -271,7 +266,7 @@ async def test_returning_peers_reset_the_stall_timer(torbox, monkeypatch):
         [
             {"torrent_id": 55},
             downloading(seeds=0, peers=0),
-            downloading(seeds=0, peers=2),  # resets
+            downloading(seeds=0, peers=2),
             downloading(seeds=0, peers=0),
             ready(n=1),
             "https://cdn/only",
@@ -355,9 +350,6 @@ async def test_progress_callback_receives_torrent_snapshots(torbox, monkeypatch)
     assert seen[0]["seeds"] == 3
 
 
-# ── .torrent file route ───────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_torrent_file_upload_and_resolve(torbox, monkeypatch):
     calls = fake_api(
@@ -370,9 +362,6 @@ async def test_torrent_file_upload_and_resolve(torbox, monkeypatch):
     upload = calls[0]
     assert upload[1] == "/torrents/createtorrent"
     assert upload[4]["file"][0] == "my file.torrent"
-
-
-# ── web download route ────────────────────────────────────────────────
 
 
 def ready_webdl(n=1):
@@ -395,7 +384,6 @@ async def test_web_download_resolves(torbox, monkeypatch):
 
     assert out["torbox_web_id"] == 88
     assert out["title"] == "WebFile"
-    # The webdl endpoints are used throughout, never the torrent ones.
     assert all("/webdl/" in c[1] for c in calls)
 
 
@@ -446,9 +434,6 @@ async def test_web_download_failure_deletes_the_download(torbox, monkeypatch):
     assert calls[-1][3] == {"web_id": "88", "operation": "Delete"}
 
 
-# ── status vocabulary ─────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("item", "expected"),
     [
@@ -457,7 +442,6 @@ async def test_web_download_failure_deletes_the_download(torbox, monkeypatch):
         ({"download_state": "cached", "files": [1]}, True),
         ({"download_state": "completed", "files": [1]}, True),
         ({"download_state": "uploading", "files": [1]}, True),
-        # A ready-looking state with no file list yet is not ready.
         ({"download_state": "cached", "files": []}, False),
         ({"download_state": "downloading", "files": [1]}, False),
         ({}, False),

@@ -43,7 +43,6 @@ def _rss_stubs(monkeypatch):
     ext = ModuleType("bot.helper.util")
     ext.__path__ = []
 
-    # bot_utils — only get_size_bytes is needed by feed.item_size
     bot_utils = ModuleType("bot.helper.util.bot_utils")
     def get_size_bytes(size):
         size = size.lower()
@@ -128,7 +127,6 @@ def _rss_stubs(monkeypatch):
     for name, mod in stubs.items():
         monkeypatch.setitem(sys.modules, name, mod)
 
-    # Clear any previously cached rss submodules so they reimport with stubs
     for name in [m for m in list(sys.modules) if m.startswith("bot.modules.rss.")]:
         monkeypatch.delitem(sys.modules, name, raising=False)
 
@@ -142,8 +140,6 @@ def _feed():
 def _store():
     return importlib.import_module("bot.modules.rss.store")
 
-
-# ── item_blocked ──────────────────────────────────────────────────────────
 
 class TestItemBlocked:
     def test_no_filters(self):
@@ -187,8 +183,6 @@ class TestItemBlocked:
         assert not f.item_blocked("Movie.BluRay", data)
 
 
-# ── item_url / latest_url ────────────────────────────────────────────────
-
 class TestItemUrl:
     def test_enclosure_link(self):
         entry = {"links": [{"href": "page"}, {"href": "torrent"}], "link": "page"}
@@ -213,8 +207,6 @@ class TestItemUrl:
         assert _feed().latest_url({"link": "fallback"}) == "fallback"
 
 
-# ── item_size ─────────────────────────────────────────────────────────────
-
 class TestItemSize:
     def test_explicit_size(self):
         assert _feed().item_size({"size": "1024"}) == 1024
@@ -225,8 +217,6 @@ class TestItemSize:
     def test_no_size_info(self):
         assert _feed().item_size({}) == 0
 
-
-# ── parse_chat_target ─────────────────────────────────────────────────────
 
 class TestParseChatTarget:
     def test_int(self):

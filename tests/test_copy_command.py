@@ -108,7 +108,6 @@ def copy_mod(monkeypatch):
 
     bot_pkg = _pkg("bot", str(_ROOT / "bot"))
     bot_pkg.user_data = stubs.user_data
-    # dest_chat logs through the bot package's LOGGER when a check misfires.
     bot_pkg.LOGGER = SimpleNamespace(
         info=lambda *_a, **_k: None,
         error=lambda *_a, **_k: None,
@@ -119,8 +118,6 @@ def copy_mod(monkeypatch):
     config_mod = ModuleType("bot.core.config_manager")
     config_mod.Config = config
     bot_utils = ModuleType("bot.helper.util.bot_utils")
-    # The real decorator hands the coroutine to bot_loop.create_task; the
-    # test awaits the command directly instead.
     bot_utils.new_task = lambda func: func
 
     db_handler = ModuleType("bot.helper.storage.db_handler")
@@ -148,8 +145,6 @@ def copy_mod(monkeypatch):
         "bot.core.config_manager": config_mod,
         "bot.core.telegram_manager": tg_manager,
         "bot.helper": _pkg("bot.helper"),
-        # Real path: ``copy_presets`` and ``copy_records`` import nothing
-        # stubbed, so the rules under test are the real ones.
         "bot.helper.util": _pkg("bot.helper.util"),
         "bot.helper.storage": _pkg(
             "bot.helper.storage", str(_ROOT / "bot" / "helper" / "storage")
@@ -171,7 +166,6 @@ def copy_mod(monkeypatch):
     sys.modules.pop("bot.helper.telegram.dest_chat", None)
     sys.modules.pop("bot.helper.telegram.button_build", None)
     module = importlib.import_module("bot.modules.copy")
-    # The checks and sends go through doubles, not telegram.
     monkeypatch.setattr(
         module, "verify_copy_target", AsyncMock(), raising=False
     )
@@ -228,9 +222,6 @@ def _query(data, user=USER, prompt_id=77):
     )
 
 
-# ── the command: what it refuses, what it offers ────────────────────
-
-
 async def test_no_argument_is_answered_with_usage(copy_mod):
     module, stubs = copy_mod
 
@@ -268,15 +259,12 @@ async def test_a_bare_id_is_ambiguous_across_chats_until_spelled_out(copy_mod):
         _record(cid=OTHER, mid=123),
     ]
 
-    # Run from a third chat: both candidates are equally foreign, so the
-    # command refuses and spells out the chat-qualified forms.
     await module.copy_task(None, _message("/copy 123", chat=-100777))
 
     body = _shown(stubs.send_message)[0]
     assert "several chats" in body
     assert f"{CHAT}:123" in body and f"{OTHER}:123" in body
 
-    # The chat-qualified form names its chat and needs no disambiguation.
     stubs.send_message.reset_mock()
     await module.copy_task(None, _message(f"/copy {OTHER}:123", chat=-100777))
     assert "several chats" not in _shown(stubs.send_message)[0]
@@ -291,7 +279,6 @@ async def test_a_bare_id_from_its_own_chat_is_not_ambiguous(copy_mod):
     stubs.user_data[USER] = {"COPY_PRESETS": {"anime": [str(DEST)]}}
 
     await module.copy_task(None, _message("/copy 123"))
-    # The record of this chat was the obvious pick, so the keyboard came up.
     stubs.send_message.assert_awaited_once()
     assert module.pending[(CHAT, _prompt(stubs).id)]["record"]["cid"] == CHAT
 
@@ -303,7 +290,6 @@ async def test_no_presets_points_at_the_settings_menu(copy_mod):
     await module.copy_task(None, _message("/copy 123"))
 
     assert "no copy presets" in _shown(stubs.send_message)[0]
-    # A keyboard would be a choice between zero things.
     assert len(stubs.send_message.await_args.args) == 2
 
 
@@ -331,17 +317,12 @@ async def test_the_prompt_carries_a_snapshot_of_the_presets(copy_mod):
     stubs.user_data[USER] = {"COPY_PRESETS": {"anime": [str(DEST)]}}
 
     await module.copy_task(None, _message("/copy 123"))
-    # The user re-edits their presets after the prompt went up.
     stubs.user_data[USER]["COPY_PRESETS"] = {"movies": [str(OTHER)]}
 
     await module.copy_choice(None, _query(f"copyt {USER} 0"))
 
-    # Button 0 still means what it said: "anime", the snapshot's first entry.
     sent = stubs.bot.copy_message.await_args_list
     assert sent[0].kwargs["chat_id"] == DEST
-
-
-# ── the callback: whose button it is, and what a stale one gets ──────
 
 
 async def test_someone_elses_button_is_refused(copy_mod):
@@ -357,7 +338,6 @@ async def test_someone_elses_button_is_refused(copy_mod):
 
     query.answer.assert_awaited_once_with("Not yours!", show_alert=True)
     stubs.bot.copy_message.assert_not_awaited()
-    # Not answered is not consumed: the owner can still press it.
     assert key in module.pending
 
 
@@ -390,7 +370,6 @@ async def test_an_expired_prompt_says_so(copy_mod):
     query.answer.assert_awaited_once()
     assert "Run /copy again" in query.answer.await_args.args[0]
     stubs.bot.copy_message.assert_not_awaited()
-    # The stale entry is gone either way -- it cannot be answered later.
     assert key not in module.pending
 
 
@@ -450,18 +429,13 @@ async def test_a_successful_copy_summarises_per_destination(copy_mod):
 
     await module.copy_choice(None, _query(f"copyt {USER} 0", prompt_id=prompt.id))
 
-    # Every unit reached every target, and the summary says so.
     assert stubs.bot.copy_message.await_count == 4
     summary = _shown(stubs.edit_message)[-1]
     assert f"<code>{DEST}</code>: 2/2 sent" in summary
     assert f"<code>{USER}</code>: 2/2 sent" in summary
     assert module.running == set()
-    # Units went out in record order.
     sent = [c.kwargs["message_id"] for c in stubs.bot.copy_message.await_args_list]
     assert sent == [500, 500, 501, 501]
-
-
-# ── copy_unit: the replay itself ────────────────────────────────────
 
 
 def _client():
@@ -585,8 +559,6 @@ async def test_one_target_failing_leaves_the_others_alone():
         raise Exception("FILE_REFERENCE_EXPIRED")
 
     client.copy_message.side_effect = _copy
-    # The fallback failing too is what makes the failure stick; an expired
-    # file_id is also the realistic reason a copy of a gone message fails.
     client.send_document.side_effect = _send_fails
 
     errors = await copy_unit(_Pacer(), _targets(DEST, OTHER), SINGLE, client)
@@ -594,8 +566,6 @@ async def test_one_target_failing_leaves_the_others_alone():
     assert list(errors) == [(OTHER, None)]
     assert "CHAT_WRITE_FORBIDDEN" in errors[(OTHER, None)]
     assert "FILE_REFERENCE_EXPIRED" in errors[(OTHER, None)]
-    # The healthy target still got its copy -- one chat's refusal is not
-    # the other's problem.
     assert [c.kwargs["chat_id"] for c in client.copy_message.await_args_list] == [
         DEST,
         OTHER,
@@ -609,7 +579,6 @@ async def test_units_chain_onto_what_the_previous_one_sent():
     await copy_unit(_Pacer(), targets, SINGLE, client)
     await copy_unit(_Pacer(), targets, GROUP, client)
 
-    # The album copied second answers the single copied first.
     assert client.copy_media_group.await_args.kwargs["reply_to_message_id"] == 900
 
 
@@ -672,12 +641,8 @@ async def test_each_api_attempt_is_paced_itself() -> None:
     errors = await copy_unit(pacer, _targets(DEST, OTHER), SINGLE, client)
 
     assert errors == {}
-    # primary for both targets, then the fallback for the one that failed
     assert pacer.paces == 3
     client.send_document.assert_awaited_once()
-
-
-# ── the command under a failure ─────────────────────────────────────
 
 
 async def test_the_claim_is_held_for_the_whole_copy(
@@ -719,8 +684,6 @@ async def test_two_prompts_of_one_user_cannot_both_start_a_copy(
     assert set(module.pending) == {(CHAT, 77), (CHAT, 78)}
 
     async def _slow_verify(entry: Any, chat_id: int) -> None:
-        # An await between the check and the send is the whole race: the claim
-        # must already be held when validation suspends.
         assert module.running == {USER}
         await asyncio.sleep(0)
 
@@ -775,9 +738,6 @@ async def test_a_big_batch_reports_a_bounded_summary(
     assert "0/10 sent" in summary
     assert "+7 more" in summary
     assert len(summary) < 1000
-
-
-# ── a whole large replay, on the real pacer ──────────────────────────
 
 
 async def test_a_large_replay_sends_every_unit_exactly_once(
@@ -836,11 +796,6 @@ async def test_a_large_replay_sends_every_unit_exactly_once(
     assert len(sent) == len(set(sent)), "a flood never duplicated a send"
     client.send_document.assert_awaited_once()
     assert client.send_document.await_args.kwargs["document"] == "f3"
-    # One pace per attempt -- a primary per destination, plus one fallback --
-    # and every one of them at least a second. The two flood retries reuse the
-    # attempt they interrupted rather than adding a pace of their own, so the
-    # sleep total is exactly the paced attempts plus those two waits. Counted,
-    # not classified by value: a widened replay pace can equal a wait.
     assert len(slept) == (7000 * 2 + 1) + 2
     assert min(slept) >= 1.0, "no attempt below the replay floor"
 
@@ -873,15 +828,12 @@ async def test_a_flood_on_the_fallback_replays_only_the_fallback(
 
     client.copy_message.side_effect = _copy
     client.send_document.side_effect = _send
-    # The replay's own pace, so the floor and widening are the production ones.
     pacer = _real_pacer.FloodPacer(lambda: False, min_pace=1.0)
 
     errors = await copy_unit(pacer, _targets(OTHER, DEST), SINGLE, client)
 
     assert errors == {}
-    # The healthy target was sent once, before the fallback ever flooded.
     assert primary_calls == [OTHER, DEST]
-    # Only the fallback was replayed, twice, until it went through.
     assert fallback_calls == [DEST, DEST, DEST]
 
 

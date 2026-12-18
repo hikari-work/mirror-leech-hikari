@@ -96,16 +96,8 @@ class MultiLinkMixin(TaskConfigHost):
             if username := self.user.username:
                 self.tag = f"@{username}"
             elif isinstance(self.user, User):
-                # ``mention`` is a User property and ``title`` a Chat one, which
-                # is what the old ``hasattr(self.user, "mention")`` was testing
-                # for; asking about the class says so directly.
                 self.tag = self.user.mention
             else:
-                # A Chat gets here only as a ``sender_chat``, i.e. a group or a
-                # channel posting, and those have a title; ``Chat.title`` is
-                # optional for the private chats that never reach this branch.
-                # ``tag`` keeps the "" it started with rather than becoming the
-                # string "None" in every message that quotes it.
                 self.tag = self.user.title or self.tag
 
     async def _shrink_same_dir(self, count_: int) -> None:
@@ -134,19 +126,11 @@ class MultiLinkMixin(TaskConfigHost):
         try:
             await self._run_multi(input_list, obj)
         except Exception as e:
-            # the chain is dead: nothing else will send the remaining commands,
-            # so release the slots they were holding
             LOGGER.error(f"Multi chain stopped after {self.mid}: {e}")
             await self._shrink_same_dir(self.multi - 1)
             await self._shrink_batch(self.multi - 1)
 
     async def _run_multi(self, input_list, obj):
-        # The tag this task owns, before the sleep below. The listener is shared
-        # with the rest of the command: a telegram range resolves its links
-        # while this task waits, and ``_handle_bulk`` installs the bulk's own
-        # tag on ``self`` in that window. Reading ``self.multi_tag`` after the
-        # sleep would make this task discard a tag it does not own, and
-        # ``dispatch_bulk`` would stop after the first few children.
         own_tag = self.multi_tag
         if not own_tag and self.multi > 1:
             own_tag = self.multi_tag = token_urlsafe(3)
@@ -161,7 +145,6 @@ class MultiLinkMixin(TaskConfigHost):
                 f"<b>Batch {batch_name}:</b> 0/{self.multi} completed",
             )
             if isinstance(anchor, str):
-                # anchor failed to send, fall back to per task messages
                 LOGGER.error(f"Can't send batch anchor: {anchor}")
             else:
                 multi_batches[self.multi_tag] = new_batch(
@@ -203,18 +186,11 @@ class MultiLinkMixin(TaskConfigHost):
             msg[index + 1] = f"{self.multi - 1}"
             reply_id = self.message.reply_to_message_id
             if reply_id is None:
-                # ``-i`` walks the messages that follow the one the command
-                # replies to, so a chain not started as a reply has nothing to
-                # walk. ``run_multi`` turns this into a logged dead chain --
-                # which is what the TypeError on ``None + 1`` used to do, less
-                # legibly.
                 raise ValueError("-i needs the command to be a reply")
             nextmsg = await self.client.get_messages(
                 chat_id=chat_of(self.message).id,
                 message_ids=reply_id + 1,
             )
-            # A single id is answered with a single message; the signature covers
-            # the list form too, which only a list of ids gets back.
             if nextmsg.empty:  # pyrefly: ignore[missing-attribute]
                 await send_message(
                     self.message,
@@ -230,8 +206,6 @@ class MultiLinkMixin(TaskConfigHost):
             nextmsg = await send_message(nextmsg, msgts)
 
         if isinstance(nextmsg, str):
-            # a rejected send used to raise on the next line and kill the chain
-            # without telling anyone; account for the tasks that never start
             raise ValueError(f"can't send next command message: {nextmsg}")
 
         if self.multi_tag and self.multi_tag in multi_batches:
@@ -255,7 +229,6 @@ class MultiLinkMixin(TaskConfigHost):
             self.options,
         ).new_event()
 
-    # ── bulk ────────────────────────────────────────────────────────
 
     async def init_bulk(self, input_list, bulk_start, bulk_end, obj):
         try:
@@ -312,8 +285,6 @@ class MultiLinkMixin(TaskConfigHost):
 
         multi_batches[self.multi_tag] = new_batch(anchor, len(links), name)
 
-        # the bot sent the anchor, so lend it the requester's identity: every
-        # child reads its user, tag and settings off the message it is handed
         if self.message.from_user:
             anchor.from_user = self.user
         else:
@@ -322,9 +293,6 @@ class MultiLinkMixin(TaskConfigHost):
         mids = [_next_bulk_mid() for _ in links]
         same_dir = {}
         if folder_name:
-            # the group is complete before the first download starts, so no
-            # member ever waits for a sibling to register -- that wait is what
-            # used to deadlock while holding same_directory_lock
             same_dir = {
                 folder_name: {
                     "total": len(links),

@@ -39,7 +39,6 @@ def queues(monkeypatch):
     }
     for name, value in fresh.items():
         monkeypatch.setattr(tl, name, value)
-    # the queue helpers read the same registries, bound in their own module
     for name in (
         "non_queued_dl",
         "non_queued_up",
@@ -136,9 +135,6 @@ def _stream(listener, *files):
     return stream, run
 
 
-# ── the download slot ───────────────────────────────────────────────
-
-
 @pytest.mark.parametrize("queue_all", [0, 3])
 async def test_a_finished_stream_task_gives_its_download_slot_back(
     queues, tg, monkeypatch, queue_all
@@ -148,7 +144,7 @@ async def test_a_finished_stream_task_gives_its_download_slot_back(
     listener = FakeTask(101)
     queues.non_queued_dl.add(101)
     queues.task_dict[101] = object()
-    queues.task_dict[999] = object()  # another task, so the bot stays awake
+    queues.task_dict[999] = object()
 
     _, run = _stream(listener, "/d/a.mkv")
     await run()
@@ -166,7 +162,7 @@ async def test_the_freed_slot_is_handed_to_the_next_task_in_line(
     listener = FakeTask(101)
     queues.non_queued_dl.add(101)
     queues.task_dict[101] = object()
-    queues.task_dict[999] = object()  # another task, so the bot stays awake
+    queues.task_dict[999] = object()
     queues.queued_dl[202] = Event()
 
     _, run = _stream(listener, "/d/a.mkv")
@@ -189,7 +185,7 @@ async def test_a_task_that_already_left_the_queue_releases_nothing(
     monkeypatch.setattr(Config, "QUEUE_DOWNLOAD", 1)
     listener = FakeTask(101)
     queues.task_dict[101] = object()
-    queues.task_dict[999] = object()  # another task, so the bot stays awake
+    queues.task_dict[999] = object()
     queues.non_queued_dl.add(555)
     pending = Event()
     queues.queued_dl[202] = pending
@@ -221,7 +217,7 @@ async def test_a_completion_message_that_fails_still_frees_the_queue(
     listener = FakeTask(101)
     queues.non_queued_dl.add(101)
     queues.task_dict[101] = object()
-    queues.task_dict[999] = object()  # another task, so the bot stays awake
+    queues.task_dict[999] = object()
     queues.queued_dl[202] = Event()
 
     _, run = _stream(listener, "/d/a.mkv")
@@ -229,9 +225,6 @@ async def test_a_completion_message_that_fails_still_frees_the_queue(
         await run()
 
     assert 202 in queues.non_queued_dl
-
-
-# ── the seed branch ─────────────────────────────────────────────────
 
 
 async def test_a_stream_task_never_takes_the_seed_branch(queues, tg, monkeypatch):
@@ -267,9 +260,6 @@ async def test_a_seeding_task_keeps_its_own_path(queues, tg, monkeypatch):
     assert 101 not in queues.upload_chat_of
 
 
-# ── what the user is told ───────────────────────────────────────────
-
-
 async def test_the_dropped_flags_are_named_in_the_task_message(queues, tg, monkeypatch):
     monkeypatch.setattr(Config, "QUEUE_ALL", 0)
     listener = FakeTask(101, seed=True)
@@ -285,11 +275,7 @@ async def test_the_dropped_flags_are_named_in_the_task_message(queues, tg, monke
     assert "Note: -z ignored:" in message
     assert "Note: -sp ignored:" in message
     assert "Note: -d ignored:" in message
-    # and the task's own numbers are still there
     assert "<b>Task ID:</b> <code>101</code>" in message
-
-
-# ── the direct downloader, which is the port that already streamed ───
 
 
 class RecordingUploader:
@@ -352,7 +338,7 @@ async def test_a_direct_download_sends_each_file_as_it_lands(
     monkeypatch.setattr(Config, "QUEUE_ALL", 0)
     listener = FakeTask(101)
     queues.task_dict[101] = object()
-    queues.task_dict[999] = object()  # another task, so the bot stays awake
+    queues.task_dict[999] = object()
 
     async def boom(*_args, **_kwargs):
         raise AssertionError("a streamed task must not queue an upload")

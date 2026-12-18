@@ -32,7 +32,6 @@ import pytest
 _ROOT = Path(__file__).resolve().parent.parent
 _MARKER = "<<<HANDLERS-JSON>>>"
 
-# Access filters, by the name of the function `filters.create()` was given.
 _ACCESS = {
     "CustomFilters.owner_filter": "owner",
     "CustomFilters.sudo_user": "sudo",
@@ -40,7 +39,6 @@ _ACCESS = {
     None: None,
 }
 
-# (callback, sorted command words, who may run it) — in registration order.
 EXPECTED_COMMANDS = [
     ("authorize", ["auth"], "sudo"),
     ("unauthorize", ["unauth"], "sudo"),
@@ -77,7 +75,6 @@ EXPECTED_COMMANDS = [
     ("ytdl_leech", ["yl", "ytdlleech"], "auth"),
 ]
 
-# (callback, callback-data pattern, who may press it) — in registration order.
 EXPECTED_CALLBACKS = [
     ("edit_bot_settings", "^botset", "sudo"),
     ("cancel_all_update", "^canall", None),
@@ -94,9 +91,6 @@ EXPECTED_CALLBACKS = [
     ("task_options_callback", "^lopt", None),
 ]
 
-# Runs inside the subprocess. Filter trees are only ever a match filter or
-# `match & access`; anything else is reported as "unexpected" so a new shape
-# fails the tests instead of being quietly flattened.
 _DUMP = f"""
 import json
 from types import SimpleNamespace
@@ -155,7 +149,7 @@ def registered(tmp_path_factory):
     """Every handler `add_handlers()` registered, in order."""
     proc = subprocess.run(
         [sys.executable, "-c", _DUMP],
-        cwd=tmp_path_factory.mktemp("handlers"),  # keep log.txt out of the repo
+        cwd=tmp_path_factory.mktemp("handlers"),
         env={"PYTHONPATH": str(_ROOT), "PATH": "/usr/bin:/bin"},
         capture_output=True,
         text=True,
@@ -195,8 +189,6 @@ def test_shell_is_the_only_command_that_also_fires_on_edit(registered):
     edited = _of_kind(registered, "EditedMessageHandler")
     assert [_summarise(row) for row in edited] == [("run_shell", ["shell"], "owner")]
 
-    # The edited twin must be gated exactly like the plain command: an edit is
-    # still a way to run `/shell`.
     plain = next(
         row
         for row in _of_kind(registered, "MessageHandler")

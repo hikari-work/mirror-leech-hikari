@@ -14,7 +14,6 @@ from bot.helper.util.help_messages import stream_upload
 def _dropped_flags() -> set[str]:
     """Every flag the mode clears, plus the merge it leaves out."""
     flags = {flag for _, entries in _DROPPED_BY_STREAM for _, flag, _ in entries}
-    # same-directory is dropped by leaving the group, so it is not in the table
     return flags | {"-m"}
 
 

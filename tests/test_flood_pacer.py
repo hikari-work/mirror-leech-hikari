@@ -51,15 +51,10 @@ def pacer_module(monkeypatch):
         ),
         "bot": _pkg("bot"),
         "bot.helper": _pkg("bot.helper"),
-        # Real path, not a stub: the pacer reads a flood's wait through
-        # ``telegram.flood``, and these tests assert the number it comes
-        # back with, so the module under the assertions has to be the real one.
-        # It needs nothing but the stubbed ``pyrogram.errors`` to import.
         "bot.helper.telegram": _pkg(
             "bot.helper.telegram",
             str(root / "bot" / "helper" / "telegram"),
         ),
-        # The pacer itself is loaded for real from this package.
         "bot.helper.upload": _pkg(
             "bot.helper.upload",
             str(root / "bot" / "helper" / "upload"),
@@ -72,8 +67,6 @@ def pacer_module(monkeypatch):
     module = importlib.import_module(TARGET)
     yield module
     sys.modules.pop(TARGET, None)
-    # The real flood module imported above binds the stubbed error classes, so
-    # it is dropped with the pacer rather than handed to the next test file.
     sys.modules.pop("bot.helper.telegram.flood", None)
 
 
@@ -89,9 +82,6 @@ def _pacer(
         pacer_module, "sleep", AsyncMock(side_effect=lambda d: slept.append(d))
     )
     return pacer_module.FloodPacer(is_cancelled, **kwargs), slept
-
-
-# --- the gap between files -------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -141,12 +131,6 @@ async def test_the_gap_decays_once_the_floods_stop(pacer_module, monkeypatch):
     assert len(slept) == pacer._CALM_FILES, "gap should be gone, not slept again"
 
 
-# --- the replay floor ------------------------------------------------------
-#
-# /copy opts into a minimum gap. The uploader's default is still nothing, so
-# these are pinned as additions, not a change to the tests above.
-
-
 @pytest.mark.asyncio
 async def test_a_replay_pacer_always_leaves_a_second_between_attempts(
     pacer_module: ModuleType, monkeypatch: pytest.MonkeyPatch
@@ -172,9 +156,6 @@ async def test_a_replay_pacer_widens_after_a_flood_then_settles_at_its_floor(
 
     assert pacer._pace == 1.0, "decay stops at the floor, it never reaches zero"
     assert slept[:1] == [2.0]
-
-
-# --- waiting out a flood limit ---------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -318,16 +299,12 @@ async def test_the_wait_never_drops_below_the_replay_floor(
     async def flaky() -> str:
         attempts.append(1)
         if len(attempts) == 1:
-            # ``flood_seconds`` reads a non-int value as zero, so the floor is
-            # the only thing keeping the retry from firing immediately.
             flood = pacer_module.FloodWait()
             flood.value = "soon"
             raise flood
         return "ok"
 
     assert await pacer.guard(flaky) == "ok"
-    # note_flood widens the floor to 2.0 before the retry sleep, and the retry
-    # waits that widened gap rather than the zero the flood carried.
     assert slept == [2.0]
 
 
@@ -342,7 +319,7 @@ async def test_a_replay_retry_waits_the_widened_pace(
         attempts.append(1)
         if len(attempts) == 1:
             flood = pacer_module.FloodWait()
-            flood.value = 1  # 1.3s with the slack
+            flood.value = 1
             raise flood
         return "ok"
 

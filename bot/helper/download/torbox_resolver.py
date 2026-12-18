@@ -248,7 +248,6 @@ async def _wait_ready(
         error_message=lambda item: (
             f"ERROR: TorBox {kind} failed: {err}" if (err := _has_error(item)) else ""
         ),
-        # A web download has no swarm, so only torrents can stall on one.
         is_stalled=_swarm_is_empty if kind == "torrent" else None,
         cancelled_message="ERROR: TorBox task cancelled",
         stall_message="ERROR: TorBox no seed / no peer timeout",
@@ -318,8 +317,6 @@ async def _payload(
         [f for f in files if isinstance(f, dict)],
         one,
         concurrency=_UNLOCK_CONCURRENCY,
-        # Preserved from the original gather-and-append: entries land in
-        # completion order, not in the order TorBox listed the files.
         ordered=False,
     )
 

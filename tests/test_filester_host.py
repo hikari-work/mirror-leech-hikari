@@ -128,7 +128,6 @@ def _calls(module, monkeypatch, *responses):
     return session
 
 
-# ── the request ──────────────────────────────────────────────────────
 def test_request_goes_to_the_gateway_endpoint(filester, monkeypatch):
     session = _calls(filester, monkeypatch, _Resp(_body()))
     filester.filester(LINK)
@@ -149,7 +148,6 @@ def test_sh_link_is_asked_for_as_filester_me(filester, monkeypatch):
     assert session.calls[0]["params"]["q"] == ME_LINK
 
 
-# ── the answer ───────────────────────────────────────────────────────
 def test_result_is_one_entry_with_the_name_and_the_signed_url(filester, monkeypatch):
     _calls(filester, monkeypatch, _Resp(_body()))
 
@@ -176,7 +174,6 @@ def test_unsafe_name_is_a_single_path_component(filester, monkeypatch):
     assert filester.filester(LINK)["contents"][0]["filename"] == "gXpxvpV"
 
 
-# ── the verdicts ─────────────────────────────────────────────────────
 def test_gateway_verdict_fails_the_task_with_its_reason(filester, monkeypatch):
     verdict = {"success": False, "error": "File not found"}
     session = _calls(filester, monkeypatch, _Resp(verdict))

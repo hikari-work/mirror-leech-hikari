@@ -37,8 +37,6 @@ TIKTOK_HOSTS = ("tiktok.com",)
 
 ATTEMPTS = 3
 MAX_RETRY_DELAY = 30
-# "Come back later" statuses. A rate limit mistaken for a dead post costs a
-# link that was fine, which is why every gateway host retries these.
 RETRY_STATUSES = (408, 425, 429)
 
 _PHOTO_EXTS = (".jpg", ".jpeg", ".webp", ".png", ".heic")
@@ -169,8 +167,6 @@ def tiktok_post(url: str) -> dict:
 
     video = data.get("video") or {}
     media = []
-    # ``play_url`` is the rendition the web player streams, without the
-    # watermark the Download button adds; the watermarked one is only a fallback.
     if play := video.get("play_url") or video.get("download_url"):
         media.append({"kind": "video", "url": play})
     for image in data.get("images") or []:

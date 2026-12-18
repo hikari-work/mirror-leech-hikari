@@ -98,12 +98,8 @@ async def copy_task(_: Any, message: Message) -> None:
     user_id = (
         message.from_user.id
         if message.from_user
-        # An anonymous admin or channel post is attributed to its chat; a
-        # command always has one of the two.
         else message.sender_chat.id  # pyrefly: ignore[missing-attribute]
     )
-    # Chat.id is optional only for the partial updates pyrogram builds; a
-    # command the bot is handling came from a real chat.
     here: int = chat_of(message).id  # pyrefly: ignore[bad-assignment]
     record, complaint = await _find_record(args[1], here)
     if record is None:
@@ -130,8 +126,6 @@ async def copy_task(_: Any, message: Message) -> None:
         "Copy it to which preset?",
         buttons.build_menu(2),
     )
-    # send_message returns the sent message, or the error string when
-    # telegram refused it; only a real message can be answered by a button.
     if hasattr(prompt, "id"):
         pending[(here, prompt.id)] = {
             "user": user_id,
@@ -197,8 +191,6 @@ async def copy_choice(client: Any, query: CallbackQuery) -> None:
     if query.from_user.id != int(data[1]):
         await query.answer("Not yours!", show_alert=True)
         return
-    # Same as in copy_task: a button the bot is handling belongs to a
-    # message from a real chat.
     message = query_message(query)
     chat_id: int = chat_of(message).id  # pyrefly: ignore[bad-assignment]
     key = (chat_id, message.id)
@@ -208,9 +200,6 @@ async def copy_choice(client: Any, query: CallbackQuery) -> None:
         await edit_message(query.message, "Copy cancelled.")
         await auto_delete_message(query.message)
         return
-    # Consumed on first press: a second press of the same button would
-    # otherwise copy twice, and the expiry check below only works on what
-    # the pop handed back.
     entry = pending.pop(key, None)
     if entry is None or time() - entry["at"] > PENDING_TTL:
         await query.answer(
@@ -226,8 +215,6 @@ async def copy_choice(client: Any, query: CallbackQuery) -> None:
             show_alert=True,
         )
         return
-    # Claimed before the first await: validation probes every target, and two
-    # presses must not both get past the check above.
     running.add(user_id)
     try:
         await query.answer()
@@ -237,9 +224,6 @@ async def copy_choice(client: Any, query: CallbackQuery) -> None:
         for dest in entries:
             chat_id, thread_id = as_dump_target(dest, user_id)
             try:
-                # Every target is checked before the first copy leaves: telling
-                # the user one chat is unwritable after half the files went out
-                # is a state nothing can tidy up.
                 await verify_copy_target(dest, chat_id)
             except ValueError as err:
                 problems.append(str(err))
@@ -283,7 +267,6 @@ async def _run_copy(
                 block=False,
             )
         except Exception as err:
-            # The notice is a courtesy; the replay is the job.
             LOGGER.error(f"Copy wait notice failed: {err}")
 
     pacer = FloodPacer(lambda: False, min_pace=COPY_PACE, on_wait=on_wait)

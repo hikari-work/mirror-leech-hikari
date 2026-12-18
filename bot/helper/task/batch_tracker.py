@@ -67,7 +67,6 @@ class BatchTrackerMixin(TaskConfigHost):
             return None
         return multi_batches[self.multi_tag]
 
-    # ── recording ───────────────────────────────────────────────────
 
     async def record_batch_result(self, result) -> None:
         """Account for a task that finished uploading."""
@@ -125,7 +124,6 @@ class BatchTrackerMixin(TaskConfigHost):
         if closing:
             await self._publish_summary(batch)
         elif progress:
-            # block=False: drop this update rather than sleep out a FloodWait
             await edit_message(batch["anchor"], progress, block=False)
 
     def _due_progress(self, batch):
@@ -142,7 +140,6 @@ class BatchTrackerMixin(TaskConfigHost):
         batch["last_text"] = text
         return text
 
-    # ── summary ─────────────────────────────────────────────────────
 
     async def _publish_summary(self, batch) -> None:
         head = f"<b>Batch {batch['name']} Complete</b>\n\n"
@@ -158,8 +155,6 @@ class BatchTrackerMixin(TaskConfigHost):
             total_size += res["size"]
             if res["files"]:
                 all_files.update(res["files"])
-            # children of one bulk share a command string, so the same note
-            # arrives once per child and has to be folded back into one line
             for notice in res.get("notices", ()):
                 if notice not in notices:
                     notices.append(notice)
@@ -168,9 +163,6 @@ class BatchTrackerMixin(TaskConfigHost):
         head += f"\n<b>Total Size:</b> {get_readable_file_size(total_size)}"
         if total_corrupted:
             head += f"\n<b>Corrupted Files:</b> {total_corrupted}"
-        # Every child carried its own mid in its result; this line is the only
-        # place a bulk names them, and without it a task inside one could never
-        # be /copy'd.
         mids = [str(res["mid"]) for res in batch["results"] if "mid" in res]
         if mids:
             head += f"\n<b>Task IDs:</b> {', '.join(mids)}"
@@ -179,9 +171,6 @@ class BatchTrackerMixin(TaskConfigHost):
             head += f"\n{notice}"
         head += f"\n<b>cc:</b> {self.tag}\n\n"
 
-        # The anchor is the progress message ("11/100 completed"), and an edit
-        # of it notifies nobody. Remove it and send the summary as a fresh,
-        # notifying message so the user learns the batch is done.
         await delete_message(batch["anchor"])
         await self._send_chunked(batch["anchor"], head, all_files)
         await self._release(batch)

@@ -23,9 +23,6 @@ from bot.helper.net.pikpak_client import (
 )
 
 SHARE = "https://mypikpak.com/s/VP45AOkZd6hLOKNtqrKemsUKo2"
-# A share page opened in its top folder: the trailing segment is that folder's
-# id, encoded with the share id. The gateway decodes it and lists only that
-# folder; the client must pass the link through untouched.
 FOLDER_SHARE = (
     "https://mypikpak.com/s/VOvgdDANN_7s6UMZ3DrSi-vso2/"
     "AAAABp5IAAAAAAAAAAAADQaMo2_VOv"
@@ -49,11 +46,6 @@ def no_aria2(monkeypatch):
 
 def _client(handler) -> PikPakClient:
     return PikPakClient(http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-
-
-# ---------------------------------------------------------------------------
-# Client contract, as read from the gateway's src/pikpak/handlers.rs
-# ---------------------------------------------------------------------------
 
 
 async def test_share_reads_query_files_and_bearer_token(monkeypatch):
@@ -221,11 +213,6 @@ async def test_download_to_streams_bytes_and_marks_gone_stale(tmp_path):
         assert caught.value.stale
 
 
-# ---------------------------------------------------------------------------
-# Link and filename rules
-# ---------------------------------------------------------------------------
-
-
 def test_share_link_is_validated_against_the_mypikpak_pattern():
     assert parse_share_link(f"  {SHARE}  ") == SHARE
     assert (
@@ -313,11 +300,6 @@ def test_sanitize_removes_paths_controls_and_caps_length():
     long_name = sanitize_filename("あ" * 200 + ".mp4")
     assert long_name.endswith(".mp4")
     assert len(long_name.encode("utf-8")) <= 200
-
-
-# ---------------------------------------------------------------------------
-# Sequential downloader: one lock, one stale retry
-# ---------------------------------------------------------------------------
 
 
 class _Tracker:

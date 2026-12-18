@@ -95,7 +95,6 @@ class Leech(CommandTask):
 
         result = await self._resolve_reply(input_list)
         if result is None:
-            # _resolve_reply handled everything (bulk dispatch or error)
             return
         reply_to, file_, session = result
 
@@ -105,9 +104,6 @@ class Leech(CommandTask):
         if len(self.link) > 0:
             LOGGER.info(self.link)
 
-        # Last chance to change the options, and the last moment it is free to
-        # take: the link is already known to be usable, and nothing has been
-        # downloaded yet. Everything below reads the args as they come back.
         if not await ask_options(self, args, self.option_command):
             return
 
@@ -122,7 +118,6 @@ class Leech(CommandTask):
 
         await self._dispatch_download(path, args, headers, file_, reply_to, session)
 
-    # ── arg application ─────────────────────────────────────────────
 
     def _apply_args(self, args):
         """The shared options, plus the ones only a leech takes.
@@ -139,7 +134,6 @@ class Leech(CommandTask):
         self.stream_upload = args.stream_upload
         super()._apply_args(args)
 
-    # ── reply / link resolution ─────────────────────────────────────
 
     async def _resolve_reply(self, input_list):
         """Resolve the reply message, handling telegram links and bulk.
@@ -165,8 +159,6 @@ class Leech(CommandTask):
                 return None
 
         if isinstance(reply_to, list):
-            # the range link itself must go: every child gets its own link in
-            # front of these options
             await self._handle_bulk(
                 reply_to,
                 " ".join(strip_link_tokens(input_list[1:])),
@@ -183,17 +175,9 @@ class Leech(CommandTask):
                 else:
                     reply_to = None
             elif (document := reply_to.document) and (
-                # ``document`` and not ``file_``: a document is first in the
-                # chain ``message_media`` walks, so a reply carrying one is what
-                # ``file_`` came from -- but only the document is known to have
-                # these two fields, and neither is guaranteed to be filled. A
-                # document sent without a name used to reach ``.endswith`` on
-                # None.
                 document.mime_type == "application/x-bittorrent"
                 or (document.file_name or "").endswith(".torrent")
             ):
-                # pyrogram types a download as any of the streams it can hand
-                # back; a replied document downloads to its path on disk.
                 self.link = await reply_to.download()  # pyrefly: ignore[bad-assignment]
                 file_ = None
 
@@ -242,8 +226,6 @@ class Leech(CommandTask):
             and not await aiopath.exists(self.link)
         ):
             if not self._batch():
-                # one bad link out of a hundred must not paste the whole usage
-                # text into the chat; the batch summary names it instead
                 await send_message(
                     self.message, COMMAND_USAGE["leech"][0], COMMAND_USAGE["leech"][1]
                 )
@@ -251,7 +233,6 @@ class Leech(CommandTask):
             return False
         return True
 
-    # ── debrid / direct link resolution ─────────────────────────────
 
     async def _resolve_links(self, headers, file_):
         """Run torbox / alldebrid / direct-link resolution.
@@ -266,7 +247,6 @@ class Leech(CommandTask):
             if not await resolve_alldebrid_torrent(self):
                 return False
 
-        # Web link resolution (not magnet, not torrent, not qbit, no file)
         if (
             self.link
             and isinstance(self.link, str)
@@ -300,13 +280,9 @@ class Leech(CommandTask):
 
         return True
 
-    # ── download dispatch ───────────────────────────────────────────
 
     async def _dispatch_download(self, path, args, headers, file_, reply_to, session):
         """Start the appropriate downloader."""
-        # Before the first engine call, so a task is on the books before it can
-        # own anything -- and with the arguments as the option keyboard left
-        # them, since the downloaders below never see the command text again.
         if file_ is not None:
             engine = "telegram"
         elif isinstance(self.link, dict):

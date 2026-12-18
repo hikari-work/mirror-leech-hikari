@@ -121,8 +121,6 @@ def link_for(chat_id, message_id, *, bot_readable, username):
     if bot_readable and username:
         return f"https://t.me/{username}/{message_id}"
     if bot_readable and chat_id <= -CHANNEL_PREFIX:
-        # the ``-100`` is telegram's own marker, and the ``c/`` form leaves it
-        # off; get_tg_link_message puts it back
         return f"https://t.me/c/{str(chat_id)[4:]}/{message_id}"
     return f"tg://openmessage?user_id={chat_id}&message_id={message_id}"
 
@@ -156,8 +154,6 @@ async def _history(client, chat_id, count):
         if not page:
             break
         messages.extend(page)
-        # a short page means the history itself ran out, not that the next page
-        # is empty -- stopping here saves a request that would return nothing
         if len(page) < limit:
             break
         oldest = page[-1].id
@@ -193,10 +189,6 @@ async def resolve_source(listener, chat_spec, count):
         messages = await _history(TgClient.bot, chat.id, count)
         return chat.id, chat.username, True, messages
     except Exception as e:
-        # Not an error yet: a DM with somebody else is exactly the case the bot
-        # was never going to be able to read, and it is the case this command
-        # exists for. Only if the user's own session fails too does this become
-        # something to report.
         LOGGER.info(f"/pleech: the bot cannot read {chat_spec}: {e}")
 
     client = await get_user_client(listener.user_id) or TgClient.user

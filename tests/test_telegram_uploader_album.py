@@ -47,8 +47,6 @@ def uploader_module(monkeypatch):
     def _passthrough(*_args, **_kwargs):
         return lambda func: func
 
-    # Kept in a local so the module stub and ``user_session`` below hand out the
-    # same object; a test that swaps a client on it swaps it for both.
     tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock())
 
     aiofiles_os = _stub(
@@ -65,9 +63,6 @@ def uploader_module(monkeypatch):
     modules = {
         "PIL": _stub("PIL", Image=SimpleNamespace(open=lambda *_a, **_k: None)),
         "natsort": _stub("natsort", natsorted=sorted),
-        # ``db_handler`` is loaded from the real path (see the ``storage`` stub
-        # below) and imports ``aiofiles.open`` at module level, so the package
-        # stub has to carry it even though no test opens a file through it.
         "aiofiles": _stub("aiofiles", open=AsyncMock()),
         "aiofiles.os": aiofiles_os,
         "tenacity": _stub(
@@ -96,33 +91,20 @@ def uploader_module(monkeypatch):
         "bot": _stub("bot", intervals={"stopAll": False}),
         "bot.core": _pkg("bot.core"),
         "bot.core.config_manager": _stub(
-            # DATABASE_URL is read in `_user_settings` to decide whether the
-            # task's messages are recorded for /copy; tests that want them
-            # recorded flip it on.
             "bot.core.config_manager",
             Config=SimpleNamespace(DATABASE_URL=""),
         ),
         "bot.core.telegram_manager": _stub(
             "bot.core.telegram_manager",
             TgClient=tg_client,
-            # The real one stands for "the user session, which exists on this
-            # path"; here it always does.
             user_session=lambda: tg_client.user,
         ),
         "bot.helper": _pkg("bot.helper"),
-        # Real path: the uploader delegates its copy fan-out to
-        # ``storage.copy_records``, which imports nothing stubbed, so it is
-        # loaded for real from disk. The individual ``bot.helper.util.*``
-        # stubs below still win, because a sys.modules entry beats the path.
         "bot.helper.util": _pkg("bot.helper.util"),
         "bot.helper.storage": _pkg(
             "bot.helper.storage",
             str(root / "bot" / "helper" / "storage"),
         ),
-        # ``db_handler`` is the other module under the real ``storage`` path,
-        # and its import chain (psycopg, bot LOGGER, blob_crypto) is nothing a
-        # test of the uploader touches. The uploader only ever calls these three
-        # methods, each inside its own try/except, so an AsyncMock is enough.
         "bot.helper.storage.db_handler": _stub(
             "bot.helper.storage.db_handler",
             database=SimpleNamespace(
@@ -151,10 +133,6 @@ def uploader_module(monkeypatch):
         "bot.helper.util.shutil_helper": _stub(
             "bot.helper.util.shutil_helper", rmtree=AsyncMock()
         ),
-        # Real path, not a stub: the uploader reads a flood's wait through
-        # ``telegram.flood``, which needs nothing but the stubbed
-        # ``pyrogram.errors`` to import. ``message_utils`` still resolves to the
-        # stub below, because sys.modules wins over the path.
         "bot.helper.telegram": _pkg(
             "bot.helper.telegram",
             str(root / "bot" / "helper" / "telegram"),
@@ -165,25 +143,17 @@ def uploader_module(monkeypatch):
             delete_message=AsyncMock(),
             rich_input=lambda text: ("rich", text),
         ),
-        # Real path: the uploader, flood pacer and media-group batcher all live
-        # in this package and load from disk.
         "bot.helper.upload": _pkg(
             "bot.helper.upload",
             str(root / "bot" / "helper" / "upload"),
         ),
     }
-    # bot.__path__ has to allow the stubbed submodules above to resolve.
     modules["bot"].__path__ = []
     for name, mod in modules.items():
         monkeypatch.setitem(sys.modules, name, mod)
 
     pkg = "bot.helper.upload"
     target = f"{pkg}.telegram_uploader"
-    # The siblings are popped too: they bind the stubbed FloodWait and
-    # InputMedia classes at import time, so a copy left behind would hand the
-    # next test file the wrong ones.
-    # ``telegram.flood`` is real but imported under the stubbed errors,
-    # so it is dropped with them.
     siblings = (
         f"{pkg}.flood_pacer",
         f"{pkg}.media_group_batcher",
@@ -324,9 +294,6 @@ def _make_uploader(uploader_module, calls):
     """Build an uploader wired to a fake client that records its calls."""
     calls_by_id = {}
     client = _make_client(calls_by_id, calls)
-    # The user session is a client of its own and is what carries a file under
-    # hybrid leech. Its messages register alongside the others, so the album can
-    # read one back -- which is exactly what it has to do on that path.
     sys.modules["bot.core.telegram_manager"].TgClient.user = _make_client(
         calls_by_id, None
     )
@@ -356,9 +323,6 @@ def _make_uploader(uploader_module, calls):
     uploader._thumb = None
     uploader._sent_msg = FakeMessage(registry=calls_by_id)
     uploader._files_links = True
-    # Album batching is enabled by the MEDIA_GROUP user setting, which is
-    # resolved at upload start in `_user_settings`; the tests exercise
-    # `_upload_file` directly, so set it on the batcher here to mirror that.
     uploader._batcher.enabled = True
     return uploader, calls_by_id
 
@@ -458,14 +422,6 @@ async def test_album_replaces_individual_links_in_msgs_dict(uploader_module):
         "<code>a.jpg</code>",
         "<code>b.jpg</code>",
     ]
-
-
-# --- copying to a preset's chats -------------------------------------------
-#
-# A copy preset points `clone_dump_chats` at the chats it names and copies the
-# albums there. What needs pinning is the seam: an album is copied once, the
-# files it carried are not copied again, and a file that never joined an album is
-# not left behind.
 
 
 DUMPS = ((-2001, 12), (-2001, 34), (-2002, None))
@@ -663,15 +619,6 @@ async def test_one_unreachable_destination_does_not_cost_the_others(uploader_mod
     ]
 
 
-# --- a group send that hits a connection drop ------------------------------
-#
-# An album goes out as one request, and that request is never retried: a drop
-# after telegram had already received the album would mean the account got it
-# twice. So a drop leaves the messages where they already are, one by one,
-# exactly as a refusal would -- and the file that flushed the group is not
-# sent again to cover for it.
-
-
 def _failing_send_media_group(error):
     """A ``send_media_group`` that always drops the call."""
     attempts = []
@@ -734,9 +681,6 @@ async def test_a_group_send_that_never_recovers_resends_no_file(uploader_module)
     uploader._listener.on_upload_error.assert_not_awaited()
 
 
-# --- deleting what the album absorbed --------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_an_album_deletes_its_originals_in_one_call(uploader_module):
     """Three messages in one chat are one delete, not three."""
@@ -769,7 +713,6 @@ async def test_originals_are_deleted_through_the_client_that_sent_them(
     user_client = sys.modules["bot.core.telegram_manager"].TgClient.user
 
     for index, name in enumerate(("a.jpg", "b.jpg")):
-        # the first file goes through the user session, the second through the bot
         uploader._user_session = index == 0
         await uploader._upload_file(f"<code>{name}</code>", name, f"/tmp/{name}")
 
@@ -779,9 +722,6 @@ async def test_originals_are_deleted_through_the_client_that_sent_them(
     assert len(user_client.deletes) == 1
     assert len(bot_client.deletes[0][1]) == 1
     assert len(user_client.deletes[0][1]) == 1
-
-
-# --- which client the album's file_ids belong to ---------------------------
 
 
 def test_the_anchor_is_reused_when_the_album_client_sent_it(uploader_module):
@@ -797,7 +737,6 @@ def test_the_anchor_is_reused_under_a_user_session_without_hybrid(
 ):
     """Both sides move to the user session, so they still agree."""
     uploader, _ = _make_uploader(uploader_module, [])
-    # ``_user_session`` is read off the listener once, in __init__
     uploader._user_session = True
     uploader._listener.hybrid_leech = False
 
@@ -830,7 +769,6 @@ async def test_an_album_of_fetched_messages_still_carries_their_captions(
     for name in ("a.jpg", "b.jpg"):
         await uploader._upload_file(f"<code>{name}</code>", name, f"/tmp/{name}")
 
-    # nothing the album's own client can use, so both have to be read back
     assert uploader._batcher._album_msgs[0][2] is None
 
     await uploader._batcher.send_album()

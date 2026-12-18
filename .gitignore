@@ -13,16 +13,11 @@ __pycache__/
 /user_session_plan.md
 .idea/
 
-# local scratch: contains API gateway credentials
 shy.http
 
-# Claude Code local state: permissions are per-machine, worktrees never ship
 .claude/settings.local.json
 .claude/worktrees/
 
-# Agent instructions and plans: local to this machine, never committed, and
-# `git add .` in update.py would otherwise stage them into the throwaway commit
-# that the `git reset --hard` after it deletes.
 AGENTS.md
 AGENTS.id.md
 CLAUDE.md

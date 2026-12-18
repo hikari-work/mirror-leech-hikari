@@ -27,9 +27,6 @@ from bot.helper.task.settings_resolver import SettingsResolverMixin
 DEST = -1001234567890
 
 
-# ── fakes ───────────────────────────────────────────────────────────
-
-
 class Script:
     """Scripted answers for one lookup; the last one repeats forever."""
 
@@ -98,9 +95,6 @@ def _age_cache():
         entry["at"] -= dc.CHAT_TTL + 1
 
 
-# ── the flood the batch used to cause ───────────────────────────────
-
-
 async def test_one_lookup_answers_the_whole_batch():
     """The reason for the flood: the same question, once per task."""
     client = FakeClient()
@@ -130,9 +124,6 @@ async def test_bot_and_user_sessions_get_their_own_answer():
 
     assert (await dc.get_dest_chat(bot, DEST)).is_admin is True
     assert (await dc.get_dest_chat(user, DEST)).is_admin is False
-
-
-# ── a flood is not a verdict ────────────────────────────────────────
 
 
 async def test_flood_is_waited_out():
@@ -197,7 +188,6 @@ async def test_a_first_lookup_waits_far_longer_than_the_budget_of_a_retry():
     chat = await dc.get_dest_chat(client, DEST)
 
     assert chat.id == DEST
-    # waited out more times than ATTEMPTS allows once an answer is known
     assert client.chat.calls == len(floods) + 1
     assert client.chat.calls > dc.ATTEMPTS
 
@@ -211,7 +201,6 @@ async def test_a_long_flood_is_not_waited_out_once_the_answer_is_known():
     client.chat.calls = 0
 
     assert (await dc.get_dest_chat(client, DEST)).id == DEST
-    # holding the batch for that is pointless when the answer is already here
     assert client.chat.calls == 1
 
 
@@ -245,15 +234,11 @@ async def test_network_trouble_is_retried_like_a_flood():
     assert (await dc.get_dest_chat(client, DEST)).id == DEST
 
 
-# ── a verdict is a verdict ──────────────────────────────────────────
-
-
 async def test_an_invalid_peer_is_an_answer_and_is_remembered():
     client = FakeClient(chats=[PeerIdInvalid()])
 
     assert await dc.get_dest_chat(client, DEST) is None
     assert await dc.get_dest_chat(client, DEST) is None
-    # a genuinely bad destination must not be re-asked once per link either
     assert client.chat.calls == 1
 
 
@@ -303,9 +288,6 @@ async def test_reach_flood_is_not_a_closed_pm():
         await dc.can_reach_dest(client, 777)
 
 
-# ── what before_start does with "could not ask" ─────────────────────
-
-
 class FakeListener(SettingsResolverMixin):
     def __init__(self, user_transmission):
         self.user_transmission = user_transmission
@@ -321,7 +303,6 @@ def test_an_unverified_dest_fails_a_bot_upload_honestly():
         )
 
     message = str(excinfo.value)
-    # the whole point: the message must not claim anything about the chat
     assert "not found" not in message.lower()
     assert "rate limited" in message
 

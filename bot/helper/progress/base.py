@@ -19,7 +19,6 @@ from ..util.status_utils import (
 class BaseStatus:
     """A download whose progress is a byte count against ``listener.size``."""
 
-    #: which engine is doing the work; ``/status`` groups tasks by it
     tool = ""
 
     def __init__(self, listener, obj, gid):

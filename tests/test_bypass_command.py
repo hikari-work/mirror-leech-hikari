@@ -90,15 +90,11 @@ def bypass_cmd(monkeypatch):
     util_pkg = _pkg("bot.helper.util")
     du_pkg = _pkg(_DU)
     tg_pkg = _pkg("bot.helper.telegram")
-    # the real `conversation` helper is loaded from here -- it only needs
-    # bot_loop and the message_utils double below, both of which are stubbed
     tg_pkg.__path__ = [str(_ROOT / "bot" / "helper" / "telegram")]
     modules_pkg = _pkg("bot.modules")
     modules_pkg.__path__ = [str(_ROOT / "bot" / "modules")]
 
     bot_utils = ModuleType("bot.helper.util.bot_utils")
-    # The real decorator hands the coroutine to bot_loop.create_task; the test
-    # awaits the command directly instead.
     bot_utils.new_task = lambda func: func
 
     async def _sync_to_async(func, *args, **kwargs):
@@ -139,8 +135,6 @@ def bypass_cmd(monkeypatch):
         monkeypatch.setitem(sys.modules, name, mod)
 
     sys.modules.pop("bot.modules.bypass", None)
-    # `conversation` binds bot_loop and delete_message at import; drop any copy an
-    # earlier test left behind so it binds this fixture's doubles
     sys.modules.pop("bot.helper.telegram.conversation", None)
     return importlib.import_module("bot.modules.bypass"), stubs
 
@@ -178,7 +172,6 @@ async def test_shortlink_answered_with_target(bypass_cmd):
         "https://linkvertise.com/12345/slug"
     )
     assert "https://mega.nz/file/abc#key" in _shown(stubs.edit_message)[-1]
-    # No page prompt, and the thread scraper is never consulted.
     stubs.bypass_scrape.assert_not_awaited()
 
 
@@ -189,15 +182,12 @@ async def test_nested_shortlinks_are_followed_to_the_end(bypass_cmd):
         "https://ouo.io/second": "https://linkvertise.com/2/third",
         "https://linkvertise.com/2/third": "https://mega.nz/file/abc#key",
     }
-    # A missing key is None: the gateway has no resolver for that link, which is
-    # what ends the chain.
     stubs.bypass_shortener.side_effect = chain.get
 
     await module.bypass_scrape_cmd(
         MagicMock(), _message("/bypass https://linkvertise.com/1/first")
     )
 
-    # Three hops resolved, then one more call that answers None for the mega URL.
     assert stubs.bypass_shortener.call_count == 4
     assert "https://mega.nz/file/abc#key" in _shown(stubs.edit_message)[-1]
     stubs.bypass_scrape.assert_not_awaited()
@@ -224,10 +214,7 @@ async def test_chain_failure_shows_the_last_resolved_link(bypass_cmd):
     )
 
     body = _shown(stubs.edit_message)[-1]
-    # The third hop failed, so answer with the second hop's target -- not the
-    # first one, and not the error.
     assert "https://linkvertise.com/2/third" in body
-    # Source is what the user typed, not the hop the walk stopped on.
     assert "<b>Source:</b>\nhttps://linkvertise.com/1/first" in body
     assert "https://ouo.io/second" not in body
     assert "Content Not Found" not in body
@@ -251,7 +238,6 @@ async def test_shortlink_cycle_stops_at_the_last_hop(bypass_cmd):
     stubs.bypass_scrape.assert_not_awaited()
 
 
-
 async def test_shortlink_target_is_html_escaped(bypass_cmd):
     module, stubs = bypass_cmd
     stubs.bypass_shortener.return_value = "https://host/f?a=1&b=2"
@@ -269,7 +255,6 @@ async def test_shortlink_onto_thread_continues_into_page_prompt(bypass_cmd):
         lambda url: url == "https://semprot.com/threads/foo.1/"
     )
 
-    # The page prompt waits on the user's next message; time it out at once.
     async def _no_reply(*_args, **_kwargs):
         return None
 
@@ -279,7 +264,6 @@ async def test_shortlink_onto_thread_continues_into_page_prompt(bypass_cmd):
         MagicMock(), _message("/bypass https://linkvertise.com/12345/slug")
     )
 
-    # Probed with the resolved thread URL, not the shortlink.
     stubs.bypass_scrape.assert_awaited_once_with(
         "https://semprot.com/threads/foo.1/", "1", ""
     )
@@ -326,10 +310,7 @@ async def test_shortlink_answer_shows_source_destination_and_duration(
 ):
     module, stubs = bypass_cmd
     stubs.bypass_shortener.return_value = "https://mega.nz/file/abc#key"
-    # Two reads of the clock: entry, then the answer. Exactly 17s apart.
     ticks = iter([100.0, 117.0])
-    # raising=False: on the pre-change module there is no `monotonic` bound in
-    # the command module at all, so this stays a plain assertion failure.
     monkeypatch.setattr(module, "monotonic", lambda: next(ticks), raising=False)
 
     await module.bypass_scrape_cmd(

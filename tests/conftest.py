@@ -9,8 +9,6 @@ from types import ModuleType
 
 import pytest
 
-# The mltb package expects to be imported with the project root on
-# sys.path; make sure that's true regardless of where pytest is run.
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -110,8 +108,6 @@ def vidara(monkeypatch):
     common.Config = Config
     common.DirectDownloadLinkException = DirectDownloadLinkException
     common.user_agent = "UA"
-    # vidara reads the gateway through _common; the tests replace Session, so
-    # only the shape of these matters here
     common.gateway_url = lambda path="": f"{Config.GATEWAY_URL}{path}"
     common.gateway_headers = lambda accept_json=True: {"accept": "application/json"}
 
@@ -243,7 +239,6 @@ def terabox(monkeypatch):
     common.gateway_headers = lambda accept_json=True: {"accept": "application/json"}
 
     registry = ModuleType("tb_stub.registry")
-    # terabox registers its domains positionally, unlike vidara's predicate form
     registry.register = lambda *args, **kwargs: (lambda func: func)
 
     for name, mod in {

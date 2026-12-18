@@ -34,9 +34,6 @@ from bot.helper.util.task_args import (
 FOLDER = "/bulk-tst"
 
 
-# ── fake filesystem ─────────────────────────────────────────────────
-
-
 class FakeFs:
     """Directory -> {filename: owner mid}, with the two calls the merge makes."""
 
@@ -52,7 +49,6 @@ class FakeFs:
             return
         dst = self.dirs.setdefault(dpath, {})
         for name, owner in src.items():
-            # mirrors the real collision handling in files_utils.move_and_merge
             dst[name if name not in dst else f"{mid}-{name}"] = owner
         await asyncio.sleep(0)
 
@@ -84,7 +80,6 @@ class FakeTask:
         self.same_dir = same_dir
         self.dir = f"{tl.DOWNLOAD_DIR}{mid}"
         self.is_cancelled = False
-        # where stream mode leaves the flags it had to drop
         self.stream_notices = []
 
 
@@ -94,8 +89,6 @@ def fs(monkeypatch):
     monkeypatch.setattr(tl, "move_and_merge", fake.move_and_merge)
     monkeypatch.setattr(tl, "clean_download", fake.clean_download)
     monkeypatch.setattr(tl, "aiopath", SimpleNamespace(exists=fake.exists))
-    # the bot's locks are module-level singletons that bind to the first loop
-    # they are used in; each test gets its own loop, so give it its own locks
     monkeypatch.setattr(tl, "task_dict_lock", asyncio.Lock())
     monkeypatch.setattr(tl, "same_directory_lock", asyncio.Lock())
     monkeypatch.setattr(
@@ -135,9 +128,6 @@ async def run_group(fs, tasks, *, cancel=(), seed=0):
         return await task._await_same_dir_merge()
 
     return await asyncio.gather(*(drive(i, t) for i, t in enumerate(tasks)))
-
-
-# ── same-dir merge ──────────────────────────────────────────────────
 
 
 class TestSameDirMerge:
@@ -205,8 +195,6 @@ class TestSameDirMerge:
 
         results = await run_group(fs, tasks)
 
-        # the task that could not move uploads its own folder, and the last
-        # member still collects everything that did arrive
         assert results[4] is False
         assert results.count(False) == 2
         assert fs.files_under(stage) == 19
@@ -249,9 +237,6 @@ class TestSameDirMerge:
         stranger = FakeTask(999, "/other", tasks[0].same_dir)
 
         assert await stranger._await_same_dir_merge() is False
-
-
-# ── streaming members ───────────────────────────────────────────────
 
 
 class FakeTgUploader:
@@ -300,7 +285,6 @@ class TestStreamingMembers:
         tasks, group = build_group(fs, 2)
         stage = group[FOLDER]["stage"]
         fs.dirs[f"{stage}{FOLDER}"] = {"staged.mkv": 0}
-        # the sibling already handed its files over, leaving only the streamer
         await tasks[0].remove_from_same_dir()
 
         await start_streaming(tasks[1])
@@ -308,9 +292,6 @@ class TestStreamingMembers:
         assert tasks[1].mid not in group[FOLDER]["tasks"]
         assert group[FOLDER]["total"] == 0
         assert fs.files_under(stage) == 0
-
-
-# ── batch accounting ────────────────────────────────────────────────
 
 
 class Recorder(bt.BatchTrackerMixin, MultiLinkMixin):
@@ -424,8 +405,6 @@ class TestBatchAccounting:
         assert notify is True, "the user has to be told the batch finished"
 
     async def test_only_the_first_summary_chunk_notifies(self, batch, monkeypatch):
-        # A real rich message holds 32768 characters; shrink the budget so a
-        # 120-file summary still has to spill while the test stays quick.
         monkeypatch.setattr(mu, "RICH_TEXT_LIMIT", 600)
 
         await report(batch, 120)
@@ -468,9 +447,6 @@ class TestBatchAccounting:
 
         assert len(summaries(batch)) == 1
         assert "<b>Total Files:</b> 7" in summaries(batch)[0]
-
-
-# ── the command strings handed to each child ────────────────────────
 
 
 class TestBulkChildCommands:

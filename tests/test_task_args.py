@@ -39,29 +39,25 @@ def task_args():
 
     src = _TASK_ARGS_PATH.read_text(encoding="utf-8")
 
-    # Create a proper module so dataclasses can look up __module__
     mod = ModuleType("_test_task_args_ns")
     sys.modules[mod.__name__] = mod
 
     ns = mod.__dict__
     ns["__builtins__"] = __builtins__
 
-    # We need dataclass support
     import dataclasses
     ns["dataclass"] = dataclasses.dataclass
     ns["field"] = dataclasses.field
 
-    # Replace the import of arg_parser with a direct assignment
-    # Strip the ``from .bot_utils import arg_parser`` line and inject manually
     lines = src.split("\n")
     filtered = []
     for line in lines:
         if "from __future__" in line:
             filtered.append(line)
         elif "from .bot_utils import" in line:
-            continue  # skip — we inject arg_parser manually
+            continue
         elif line.startswith("from ."):
-            continue  # skip other relative imports
+            continue
         elif line.startswith("from ") or line.startswith("import "):
             filtered.append(line)
         else:
@@ -77,8 +73,6 @@ def task_args():
     finally:
         sys.modules.pop(mod.__name__, None)
 
-
-# ── parse_leech_args ────────────────────────────────────────────────
 
 class TestParseLeechArgs:
     def test_basic_link(self, task_args):
@@ -189,8 +183,6 @@ class TestParseLeechArgs:
         assert la2.is_alldebrid is False
         assert la2.link == "http://b"
 
-
-# ── parse_ytdlp_args ───────────────────────────────────────────────
 
 class TestParseYtdlpArgs:
     def test_basic_link(self, task_args):

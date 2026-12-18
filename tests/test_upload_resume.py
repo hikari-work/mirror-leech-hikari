@@ -155,13 +155,9 @@ def uploader_module(monkeypatch, store):
         ),
         "bot.helper": _pkg("bot.helper"),
         "bot.helper.util": _pkg("bot.helper.util"),
-        # Real path, like the stubs above it: ``copy_records`` is loaded from
-        # disk -- it imports nothing stubbed -- while ``db_handler`` beside it
-        # resolves to the stub, because a sys.modules entry beats the path.
         "bot.helper.storage": _pkg(
             "bot.helper.storage", str(root / "bot" / "helper" / "storage")
         ),
-        # In place of the manager: what the checkpoints reach for.
         "bot.helper.storage.db_handler": _stub(
             "bot.helper.storage.db_handler", database=store
         ),
@@ -207,9 +203,6 @@ def uploader_module(monkeypatch, store):
 
     pkg = "bot.helper.upload"
     target = f"{pkg}.telegram_uploader"
-    # The uploader is loaded from disk, so it has to come out of sys.modules
-    # first: a copy left behind by another test file would still hold the
-    # ``database`` it bound then.
     sys.modules.pop(target, None)
     module = importlib.import_module(target)
     yield module
@@ -255,9 +248,6 @@ def _uploader(module, path="/tmp/task", **overrides):
     return uploader
 
 
-# ── the file total ────────────────────────────────────────────────────
-
-
 async def test_a_task_whose_every_file_was_sent_is_not_reported_as_empty(
     uploader_module, store
 ) -> None:
@@ -277,7 +267,6 @@ async def test_a_task_whose_every_file_was_sent_is_not_reported_as_empty(
 
     assert uploader._total_files == 2
     assert uploader._sent_paths == {"a.mkv", "b.mkv"}
-    # and the sequence carries on where the previous run stopped
     assert uploader._seq == 2
 
 
@@ -332,9 +321,6 @@ async def test_units_are_rebuilt_in_the_order_they_were_recorded(
     await uploader._seed_from_checkpoint()
 
     assert uploader._listener.copy_units == [{"m": 1}, {"m": 2}]
-
-
-# ── skipping what was already sent ────────────────────────────────────
 
 
 @pytest.fixture
@@ -416,9 +402,6 @@ async def test_a_fresh_task_sends_everything_it_finds(
     assert sent == ["a.mkv", "b.mkv"]
 
 
-# ── writing the checkpoints ───────────────────────────────────────────
-
-
 async def test_a_checkpoint_names_the_file_by_its_path_inside_the_task(
     uploader_module, store
 ) -> None:
@@ -467,9 +450,6 @@ async def test_an_album_re_points_the_files_it_absorbed(uploader_module, store) 
     await uploader._checkpoint_album({(-1001, 10), (-1001, 11)}, anchor, {"m": 1})
 
     assert store.albums == [(42, {(-1001, 10), (-1001, 11)}, -1001, 99, "", {"m": 1})]
-
-
-# ── the other reader: the direct downloader resuming a stream ─────────
 
 
 class _Engine:

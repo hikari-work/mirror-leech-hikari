@@ -40,29 +40,14 @@ from ..telegram.message_utils import send_status_message
 from ..util.resolve_gate import resolve_gate
 from ..util.task_manager import check_running_tasks
 
-# Read size per connection.
 CHUNK = 1024 * 1024
 
-# A file smaller than this is not worth splitting.
 MIN_SPLIT = 8 * 1024 * 1024
 
-# CDN / Proxy statuses that mean rate limiting, quota exhaustion, or worker outage.
 QUOTA_STATUSES = (402, 403, 429, 502, 503, 504, 509)
 
-# Ceiling on sockets this task may hold open at once, across every proxy.
-# The per-worker semaphores below multiply with the pool -- 102 proxies was
-# reaching ~600 concurrent segment requests -- while aiohttp's connector queues
-# everything past its own limit *inside* itself. A quota retry then cancels
-# requests out of that queue and can leave the socket behind, which is how the
-# loop ends up reusing a descriptor that a transport still holds ("File
-# descriptor N is used by transport ... closed=False", then Errno 9 and, on
-# 2026-09-23, an abort). One gate in front of the connector keeps the queue
-# empty, so every request in flight is one this code is actively reading.
 MAX_CONNECTIONS = 64
 
-# Per proxy. Low on purpose: the pool is wide (one worker per ~5 files at this
-# size) and the throughput comes from that width, not from piling connections
-# onto any single worker.
 PER_WORKER_CONNECTIONS = 2
 
 _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -89,8 +74,6 @@ class MegaDownloadHelper:
         self._gid = token_urlsafe(10)
         self._processed = 0
         self._lock = Lock()
-        # Bytes per second, so a float: ``speed`` below divides a byte delta by
-        # the seconds it took.
         self._speed: float = 0
         self._last_time = 0.0
         self._last_bytes = 0
@@ -114,12 +97,6 @@ class MegaDownloadHelper:
         return self._speed
 
     def _session(self):
-        # The connector limit is the backstop; ``_gate`` in ``_segment`` is what
-        # normally keeps the queue empty. No per-host limit: this session also
-        # carries the gateway calls (resolve, file_cdn), which all share one
-        # host, and a per-host cap would park them in the connector -- the very
-        # place a cancellation can strand a socket. Per-proxy concurrency is
-        # already capped by the worker semaphores.
         return ClientSession(
             headers={"User-Agent": _USER_AGENT},
             timeout=ClientTimeout(total=None, sock_read=120, sock_connect=60),
@@ -142,9 +119,6 @@ class MegaDownloadHelper:
         proxied = proxied_url(cdn_url, proxy_n)
         headers = {"Range": f"bytes={aligned}-{end}"}
         worker_sem = self._worker_sems[proxy_n % len(self._worker_sems)]
-        # Gate before worker slot, in that order everywhere, so the two can
-        # never deadlock -- a task holding a worker slot is already past the
-        # gate and is doing I/O, so it always gives the slot back.
         async with self._gate:
             async with worker_sem, session.get(proxied, headers=headers) as resp:
                 if resp.status in QUOTA_STATUSES:
@@ -203,8 +177,6 @@ class MegaDownloadHelper:
         """One file, rotating the proxy worker on quota."""
         await makedirs(ospath.dirname(dest), exist_ok=True)
 
-        # Items from resolve_link carry pre-decoded aes_key/nonce bytes.
-        # Items from list_folder carry key_b64 and need key_from_node.
         if "aes_key" in item:
             aes_key = item["aes_key"]
             nonce = item["nonce"]
@@ -268,7 +240,7 @@ class MegaDownloadHelper:
                 restarts += 1
                 proxy_n += 1
                 if folder_handle:
-                    cdn_url = ""  # Re-resolve fresh CDN URL from gateway for folder items
+                    cdn_url = ""
                 LOGGER.info(
                     f"Mega: {e} on {item['name']}, rotating proxy index to {proxy_n} "
                     f"[{restarts}/{max_restarts}]"
@@ -294,9 +266,6 @@ class MegaDownloadHelper:
             resolved = await resolve_link(session, kind, handle, key)
             return resolved["files"], resolved["name"], None
 
-        # folder: use /list for the full listing (resolve gives partial data).
-        # `target` narrows it to the subfolder/file the link pointed at; the
-        # root handle still drives /download, since only it has a share key.
         listing = await list_folder(
             session,
             handle,
@@ -310,14 +279,7 @@ class MegaDownloadHelper:
         link = self._listener.link["mega"]
 
         try:
-            # Metadata resolution is pre-queue work, so a bulk would otherwise
-            # ask the gateway to resolve every link at once and get rate limited
-            # for it. The gate covers the gateway calls only -- the queue wait
-            # and the transfer below must never hold a slot.
             async with resolve_gate():
-                # Pull the live proxy pool from the gateway once per task and
-                # size the per-worker semaphores (and thus _run's file
-                # concurrency) to it.
                 await refresh_proxy_pool()
                 self._worker_sems = [
                     Semaphore(PER_WORKER_CONNECTIONS)
@@ -368,13 +330,8 @@ class MegaDownloadHelper:
         sem = Semaphore(len(self._worker_sems))
         stream = None
         if self._listener.stream_upload:
-            # Imported here rather than at the top: the component is the upload
-            # side of the same package that this module is the download side of.
             from ..upload.stream_uploader import StreamUploader
 
-            # ``base`` and not the task directory: a thumbnail is looked for
-            # beside the file, so the uploader has to be pointed at where the
-            # files ended up.
             stream = StreamUploader(self._listener, base)
             if not await stream.start():
                 return
@@ -403,11 +360,6 @@ class MegaDownloadHelper:
                         await remove(dest)
                     return
                 if stream is not None:
-                    # Every one of these coroutines arrives here at once; the
-                    # component's single consumer is what keeps the uploader --
-                    # which holds one file's state at a time -- from being
-                    # written by two of them. Waiting is the backpressure: a
-                    # file is handed over only once there is room for it.
                     await stream.submit(dest)
 
         error = None
@@ -419,10 +371,6 @@ class MegaDownloadHelper:
         except Exception as e:
             error = e
         finally:
-            # in a finally so a cancellation still gives the uploader back what
-            # it was sent, and before the outcome is reported: reporting it ends
-            # the task, which sweeps the directory an upload may still be
-            # reading from.
             if stream is not None:
                 await stream.drain()
 

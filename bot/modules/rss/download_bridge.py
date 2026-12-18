@@ -102,26 +102,13 @@ async def start_rss_download(
         )
         return
 
-    # `send_rich_message`, which `send_rss` forwards, is typed `Message | None`;
-    # no message means nothing was sent, so there is nothing to replay.
     msg = await send_rss(cmd_text, rss_chat_id, rss_topic_id)
     if msg is None or isinstance(msg, str):
         LOGGER.error(f"RSS: Failed to send to RSS_CHAT: {msg}")
         return
 
-    # The handler reads the command off the message and attributes the task to
-    # the subscriber, not to the bot; `_rss_trigger` is what `TaskConfig` reads
-    # to set `is_rss` (see helper/common.py).
-    #
-    # `Str` rather than a plain str: it is what pyrogram puts in `text` itself,
-    # and it carries the `entities` that `.html` and `.markdown` read. A bare str
-    # behaves the same for everything the handlers do with it, and raises
-    # `AttributeError` for anything that does not.
     msg.text = Str(cmd_text)
-    # A single user id is answered with a single user; the signature covers the
-    # list form too, which only a list of ids gets back.
     msg.from_user = user  # pyrefly: ignore[bad-assignment]
-    # Not a pyrogram field -- the whole point is that only this bridge sets it.
     msg._rss_trigger = True  # pyrefly: ignore[missing-attribute]
 
     await handler(TgClient.bot, msg)

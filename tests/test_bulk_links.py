@@ -32,7 +32,6 @@ class _Message:
 @pytest.mark.parametrize(
     "start,end,count,first,last",
     [
-        # the report: 3401 through 3500 is 100 links, not 99 from the 3402nd
         (3401, 3500, 100, "link3401", "link3500"),
         (1, 1, 1, "link1", "link1"),
         (1, 100, 100, "link1", "link100"),

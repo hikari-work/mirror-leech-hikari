@@ -168,7 +168,6 @@ class _Listener:
         self.errors.append(message)
 
 
-# A 16-byte AES key and 8-byte nonce, as the gateway hands them over.
 AES_KEY = bytes(range(16))
 NONCE = bytes(range(32, 40))
 
@@ -215,7 +214,7 @@ class _Response:
         step = 0
         while at < len(self._body):
             if self._stall is not None and sent >= self._stall:
-                return  # connection dies mid-transfer
+                return
             take = size if self._aligned else self._RAGGED[step % len(self._RAGGED)]
             chunk = self._body[at : at + min(take, size)]
             at += len(chunk)
@@ -251,7 +250,6 @@ class _CDN:
     def get(self, url, headers=None):
         headers = headers or {}
         self.requests.append(headers.get("Range", ""))
-        # Extract proxy-N from the worker URL.
         if "proxy-" in url:
             n = url.split("proxy-", 1)[1][0]
             self.proxies.append(int(n))
@@ -260,7 +258,7 @@ class _CDN:
             return _Response(self.body, headers, status=509)
         stall = self.stall
         if stall is not None:
-            self.stall = None  # only the first attempt is cut short
+            self.stall = None
         return _Response(self.body, headers, stall=stall, aligned=self.aligned)
 
     async def __aenter__(self):
@@ -353,7 +351,7 @@ def _helper(mega_dl, tmp_path, monkeypatch, link=None):
 async def test_single_span_file_decrypts_byte_for_byte(mega_dl, mc, tmp_path, monkeypatch):
     """A decryption bug produces a file of exactly the right length full of the
     wrong bytes, and nothing else would notice."""
-    plain = bytes(range(256)) * 40  # 10 KiB, below MIN_SPLIT so one connection
+    plain = bytes(range(256)) * 40
     cdn = _CDN(_ciphertext(mc, plain))
     helper, _ = _helper(mega_dl, tmp_path, monkeypatch)
 
@@ -376,7 +374,7 @@ async def test_parallel_spans_reassemble_in_order(mega_dl, mc, tmp_path, monkeyp
     item = _item(name="big.bin", size=len(plain))
     await helper._download_file(cdn, item, None, dest)
 
-    assert len(cdn.requests) == 4  # MEGA_CONNECTIONS
+    assert len(cdn.requests) == 4
     assert Path(dest).read_bytes() == plain
 
 
@@ -413,7 +411,7 @@ async def test_quota_rotation_wraps_and_gives_up_at_budget(
     mega_dl, mc, tmp_path, monkeypatch
 ):
     """MEGA_MAX_RESTARTS bounds rotation per file; exceeding it raises."""
-    plain = bytes(range(251)) * 512  # < 8 MiB → single span
+    plain = bytes(range(251)) * 512
     cdn = _CDN(_ciphertext(mc, plain), quota_first=999)
     helper, _ = _helper(mega_dl, tmp_path, monkeypatch)
 
@@ -437,7 +435,7 @@ async def test_file_cdn_called_when_no_cdn_url(mega_dl, mc, tmp_path, monkeypatc
     monkeypatch.setattr(mega_dl, "file_cdn", fake_file_cdn)
 
     dest = str(tmp_path / "f.bin")
-    item = _item(name="f.bin", size=len(plain), cdn="")  # no cdn_url
+    item = _item(name="f.bin", size=len(plain), cdn="")
     await helper._download_file(cdn, item, "FOLDER1", dest)
 
     assert calls == [("FOLDER1", "H")]
@@ -479,7 +477,7 @@ async def test_resume_from_an_unaligned_offset_drops_the_replayed_bytes(
     dest = Path(tmp_path / "u.bin")
     dest.write_bytes(b"\0" * len(plain))
 
-    done = [12345]  # 7 bytes into a block: request starts at 12336, drops 9
+    done = [12345]
     await helper._segment(cdn, "u", str(dest), AES_KEY, NONCE, 0, len(plain) - 1, done)
 
     assert cdn.requests[0] == "bytes=12336-199999"
@@ -540,7 +538,6 @@ def test_proxied_url_format(mega_dl):
     """CDN URL passed as ?url= query param, testing default and dynamic Config values."""
     cdn = "https://cdn.mega.co.nz/dl/aB-cD?x=1"
 
-    # 1. Default fallback (proxy 1-5)
     mega_dl.Config.MEGA_PROXY_URL = ""
     url = mega_dl.proxied_url(cdn, 0)
     assert url.startswith("https://proxy-1.vianstefani754.workers.dev/?url=")
@@ -548,12 +545,10 @@ def test_proxied_url_format(mega_dl):
     url_2 = mega_dl.proxied_url(cdn, 1)
     assert url_2.startswith("https://proxy-2.vianstefani754.workers.dev/?url=")
 
-    # 2. Multi-proxy string in Config
     mega_dl.Config.MEGA_PROXY_URL = "https://p1.com, https://p2.com"
     assert mega_dl.proxied_url(cdn, 0).startswith("https://p1.com/?url=")
     assert mega_dl.proxied_url(cdn, 1).startswith("https://p2.com/?url=")
 
-    # Reset
     mega_dl.Config.MEGA_PROXY_URL = ""
 
 
@@ -572,17 +567,15 @@ def test_proxy_pool_fetches_from_gateway(mega_dl, monkeypatch):
                 "data": [
                     "https://g1.workers.dev",
                     "https://g2.workers.dev",
-                    "https://g1.workers.dev",  # duplicate -> dropped
+                    "https://g1.workers.dev",
                 ],
             }
 
     monkeypatch.setattr(proxy_pool, "_requests_get", lambda *a, **k: _Resp())
     fetched = proxy_pool.refresh_proxy_pool_sync(force=True)
     assert fetched == ["https://g1.workers.dev", "https://g2.workers.dev"]
-    # Hot path serves the cached pool without touching the network again.
     assert proxy_pool.get_proxy_pool() == fetched
 
-    # Gateway down -> fall back to Config.MEGA_PROXY_URL.
     def _boom(*a, **k):
         raise RuntimeError("gateway down")
 
@@ -594,7 +587,6 @@ def test_proxy_pool_fetches_from_gateway(mega_dl, monkeypatch):
         "https://cfg2.dev",
     ]
 
-    # No config either -> hardcoded defaults.
     proxy_pool.reset_proxy_pool()
     proxy_pool.Config.MEGA_PROXY_URL = ""
     assert proxy_pool.refresh_proxy_pool_sync(force=True) == proxy_pool._DEFAULT_PROXIES
@@ -636,12 +628,10 @@ async def test_segments_never_exceed_the_connection_ceiling(
     proxies = " ".join(f"https://proxy-{n}.dev" for n in range(1, 101))
     monkeypatch.setattr(mega_dl.Config, "MEGA_PROXY_URL", proxies, raising=False)
 
-    plain = bytes(range(256)) * 65536  # 16 MiB
+    plain = bytes(range(256)) * 65536
     cdn = _OverlapCDN(_ciphertext(mc, plain))
     helper, _ = _helper(mega_dl, tmp_path, monkeypatch)
 
-    # 100 workers x PER_WORKER_CONNECTIONS slots is well past the ceiling, so
-    # nothing but the gate is left to bound the run below.
     assert len(helper._worker_sems) == 100
 
     dest = Path(tmp_path / "wide.bin")
@@ -659,5 +649,5 @@ async def test_segments_never_exceed_the_connection_ceiling(
     )
 
     assert Path(dest).read_bytes() == plain
-    assert cdn.peak > 1  # the fake really did hold several open at once
+    assert cdn.peak > 1
     assert cdn.peak <= mega_dl.MAX_CONNECTIONS

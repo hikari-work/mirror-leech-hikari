@@ -100,7 +100,6 @@ def hosts(monkeypatch):
     common.safe_stem = safe_stem
     common.unique_stem = unique_stem
 
-    # the two host modules import sync_to_async from the real bot package
     util_pkg = ModuleType("host_stub.util")
     util_pkg.__path__ = []
 
@@ -133,7 +132,6 @@ def _use(module, monkeypatch, payload):
     monkeypatch.setattr(module, "Session", lambda: session, raising=False)
     return session
 
-# ── shyav ────────────────────────────────────────────────────────────
 
 def _shyav_detail(**overrides):
     data = {
@@ -168,7 +166,6 @@ def test_shyav_matches_the_host_and_its_subdomains(hosts):
     is_shyav = hosts["shyav"].is_shyav
     assert is_shyav("https://shyav.com/video.php?slug=x")
     assert is_shyav("https://www.shyav.com/video.php?slug=x")
-    # a lookalike is not the real thing
     assert not is_shyav("https://notshyav.com/video.php?slug=x")
 
 def test_a_series_is_one_entry_per_episode(hosts, monkeypatch):
@@ -245,7 +242,6 @@ def test_an_episode_link_carries_one_fid(hosts):
     assert "fid=222" in url
     assert "ep=1" in url
 
-# ── kpop ─────────────────────────────────────────────────────────────
 
 def test_kpop_matches_the_host_and_its_subdomains(hosts):
     is_kpop = hosts["kpop"].is_kpop
@@ -307,8 +303,6 @@ def test_videos_that_share_a_title_keep_a_file_each(hosts, monkeypatch):
     result = module.kpop("https://kpop.xxx/playlists/10346/6-inflw/")
 
     names = [c["filename"] for c in result["contents"]]
-    # the repeat takes its video id as the suffix, the same way vidara's folder
-    # entries take their file code
     assert names == ["same name.mp4", "same name 101.mp4"]
 
 def test_a_playlist_with_no_videos_is_an_error(hosts, monkeypatch):

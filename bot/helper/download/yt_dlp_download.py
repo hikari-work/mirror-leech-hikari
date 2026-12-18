@@ -31,7 +31,6 @@ class MyLogger:
         self._listener = listener
 
     def debug(self, msg):
-        # Hack to fix changing extension
         if not self._obj.is_playlist:
             if match := re_search(
                 r".Merger..Merging formats into..(.*?).$", msg
@@ -63,19 +62,8 @@ class YoutubeDLHelper:
         self._ext = ""
         self.is_playlist = False
         self.keep_thumb = False
-        # What the probe extracted, so the download does not fetch the same
-        # metadata over again. Set only for a single video -- see ``_download``.
-        # ``Any`` because the info dict's type is yt-dlp's own and is not
-        # importable; it is also mutated in place during a download, so a
-        # ``Mapping`` here would claim more than holds.
         self._ie_result: Any = None
-        # Streaming (``-su``): the uploader the finished files are handed to as
-        # they land. None unless the flag is on -- see ``add_download``.
         self._stream: StreamUploader | None = None
-        # yt-dlp options are heterogeneous by design -- flags, counts, hooks,
-        # nested dicts of callables -- and the setup below adds lists and more
-        # callables to it, so the values cannot be narrowed to what this literal
-        # happens to hold.
         self.opts: dict[str, Any] = {
             "progress_hooks": [self._on_download_progress],
             "logger": MyLogger(self, self._listener),
@@ -158,13 +146,7 @@ class YoutubeDLHelper:
     def _extract_meta_data(self):
         if self._listener.link.startswith(("rtmp", "mms", "rstp", "rtmps")):
             self.opts["external_downloader"] = "ffmpeg"
-        # Cleared rather than left alone: this decides whether ``_download``
-        # reuses a result, and a stale one from an earlier probe would be the
-        # wrong video.
         self._ie_result = None
-        # yt-dlp types ``params`` as a TypedDict naming every option it knows,
-        # and ``self.opts`` is assembled from what the user asked for: ``-opt``
-        # can set any of them, so no fixed set of keys describes it.
         with YoutubeDL(self.opts) as ydl:  # pyrefly: ignore[bad-argument-type]
             try:
                 result = ydl.extract_info(self._listener.link, download=False)
@@ -196,11 +178,6 @@ class YoutubeDLHelper:
                 )
                 if not self._ext:
                     self._ext = ext
-                # Handed to the download so the link is resolved once instead
-                # of twice. Safe to reuse because yt-dlp reads ``outtmpl`` when
-                # it prepares the filename, not from this dict -- so the
-                # template ``add_download`` sets afterwards still decides where
-                # the file lands.
                 self._ie_result = result
 
     def _stream_hook(self, stream: StreamUploader) -> Callable[[dict[str, Any]], None]:
@@ -222,31 +199,16 @@ class YoutubeDLHelper:
 
     def _download(self, path):
         try:
-            # Same runtime-assembled opts as in ``_extract_meta_data``.
             with YoutubeDL(self.opts) as ydl:  # pyrefly: ignore[bad-argument-type]
                 try:
                     if self._ie_result is not None:
-                        # The probe already resolved this link, and asking for
-                        # it again would fetch the same metadata a second time
-                        # -- for a video behind an HLS master playlist that is
-                        # a second round of requests before a byte moves.
-                        # ``process_ie_result`` is what ``download`` calls
-                        # underneath, with ``download`` turned on.
                         ydl.process_ie_result(self._ie_result, download=True)
                     else:
                         ydl.download([self._listener.link])
                 except YoutubeDLError as e:
-                    # ``YoutubeDLError`` rather than ``DownloadError``: the
-                    # exception type depends on which of the two calls above
-                    # failed, and both are its subclasses. Anything else is a
-                    # bug here, not a download that failed.
                     if not self._listener.is_cancelled:
                         self._on_download_error(str(e))
                     return
-            # A playlist leaves its directory on disk even when a stream has
-            # taken every file out of it -- the guard looks at the task's own
-            # directory, and the playlist's is still in there. An empty one
-            # therefore still means what it always did: nothing was downloaded.
             if self.is_playlist and (
                 not ospath.exists(path) or len(listdir(path)) == 0
             ):
@@ -257,16 +219,12 @@ class YoutubeDLHelper:
             if self._listener.is_cancelled:
                 return
             if self._stream is not None:
-                # the uploader reports the task: every file is already sent
                 async_to_sync(self._stream.finalize)
                 return
             async_to_sync(self._listener.on_download_complete)
         except Exception:
             pass
         finally:
-            # whichever way the above ended -- the guard above, a cancel, a
-            # download that failed -- the uploader is stopped rather than left
-            # holding a file, so the task can end
             if self._stream is not None:
                 async_to_sync(self._stream.drain)
         return
@@ -316,9 +274,6 @@ class YoutubeDLHelper:
 
         self.opts["format"] = qual
 
-        # Probing the source (an HLS master playlist, a playlist page) is
-        # pre-queue network work, so a bulk goes through the same gate the
-        # scrapers use instead of probing a hundred links at once.
         async with resolve_gate():
             await sync_to_async(self._extract_meta_data)
         if self._listener.is_cancelled:
@@ -416,10 +371,6 @@ class YoutubeDLHelper:
             LOGGER.info(f"Download with YT_DLP: {self._listener.name}")
 
         if self._listener.stream_upload:
-            # imported here: this is the download side of the package the
-            # component uploads through. Built after the queue wait, so a task
-            # that is still waiting for its download slot has not announced an
-            # uploader yet.
             from ..upload.stream_uploader import StreamUploader
 
             base = f"{path}/{self._listener.name}" if self.is_playlist else path
@@ -427,8 +378,6 @@ class YoutubeDLHelper:
             if not await stream.start():
                 return
             self._stream = stream
-            # extended rather than set: ``-opt`` can name this option too, and
-            # dropping a hook the user asked for would drop their work silently
             self.opts.setdefault("postprocessor_hooks", []).append(
                 self._stream_hook(stream)
             )
@@ -465,7 +414,6 @@ async def add_ytdlp_download(listener, path):
     if not listener.name:
         listener.name = details.get("name") or ""
     options = {}
-    # Some CDNs gate the stream on a Referer, so the headers ride with the link.
     if headers := details.get("headers"):
         options["http_headers"] = headers
     await YoutubeDLHelper(listener).add_download(

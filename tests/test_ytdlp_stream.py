@@ -25,7 +25,6 @@ import pytest
 
 import bot.helper.download.yt_dlp_download as ytd
 
-# the fields of an ``outtmpl`` -- ``%(title,fulltitle,alt_title)s`` and friends
 _FIELD = re.compile(r"%\([^)]*\)[0-9]*[sd]")
 
 
@@ -73,10 +72,7 @@ class _FakeYdl:
             return
         template = self.params.get("outtmpl")
         if isinstance(template, dict):
-            # the thumbnail template names a directory no media lands in
             template = template.get("default", "")
-        # the template's fields filled in: what is left is the directory, and
-        # the file in it is the one the template's tail would have named
         dest = _FIELD.sub("", template).rstrip("/.")
         if not dest.endswith(".mp4"):
             dest = f"{dest}/clip 1.mp4"
@@ -142,7 +138,6 @@ class _Listener:
         self.started = False
         self.completed = False
         self.error = ""
-        # what streaming reads and writes
         self.stream_upload = stream_upload
         self.stream_notices = []
         self.same_dir = {}
@@ -221,7 +216,6 @@ async def test_a_streamed_download_sends_the_file_as_it_lands(ytdlp):
     assert uploader.sent == [f"{ytdlp.path}/Some Title.mp4"]
     assert uploader.path == ytdlp.path
     assert uploader.finalized == 1
-    # the uploader reports the task, so the queued pipeline is never entered
     assert listener.completed is False
     assert not listener.error
 

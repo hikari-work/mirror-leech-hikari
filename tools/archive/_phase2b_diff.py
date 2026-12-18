@@ -187,18 +187,15 @@ def _destination_scenarios():
     yield "bare", {}
     yield "no_dest_not_super", {"attrs": {"is_super_chat": False, "user_trans": True}}
 
-    # every prefix, with and without premium
     for prefix, premium in itertools.product(["", "b:", "u:", "h:"], [True, False]):
         yield (
             f"prefix_{prefix or 'none'}_premium_{premium}",
             {"attrs": {"up_dest": f"{prefix}{DEST}"}, "premium": premium},
         )
 
-    # destination shapes
     for typed in [str(DEST), f"{DEST}|9", "pm", "@named", DEST]:
         yield f"dest_{typed}", {"attrs": {"up_dest": typed}}
 
-    # transmission request flags
     for bot_trans, user_trans in itertools.product([False, True], repeat=2):
         yield (
             f"flags_bot{bot_trans}_user{user_trans}",
@@ -214,7 +211,6 @@ def _destination_scenarios():
 
 def _lookup_scenarios():
     """What telegram answered, including the answers that are not verdicts."""
-    # lookup outcomes, for a bot-only task and for a user-session task
     outcomes = {
         "found": [chat()],
         "missing": [None],
@@ -233,7 +229,6 @@ def _lookup_scenarios():
                 },
             )
 
-    # privilege outcomes
     privs = {
         "full": [member()],
         "no_manage": [member(can_manage=False)],
@@ -251,7 +246,6 @@ def _lookup_scenarios():
                 },
             )
 
-    # reachability of a private destination
     for label, answers in {
         "yes": [True],
         "no": [False],
@@ -269,7 +263,6 @@ def _lookup_scenarios():
 
 def _setting_scenarios():
     """The three-tier fallback, on both string and boolean settings."""
-    # three-tier settings: absent / set / emptied
     for key, cfg, val in [
         ("NAME_SUBSTITUTE", "g/global", "u/user"),
         ("THUMBNAIL_LAYOUT", "2x2", "3x3"),
@@ -286,7 +279,6 @@ def _setting_scenarios():
                 {"user_dict": ud, "config": {key: cfg}},
             )
 
-    # boolean settings
     for key in ["USER_TRANSMISSION", "HYBRID_LEECH", "EQUAL_SPLITS", "AS_DOCUMENT"]:
         for cfg, variant, ud in [
             (True, "absent", {}),
@@ -300,7 +292,6 @@ def _setting_scenarios():
                 {"attrs": {"up_dest": DEST}, "user_dict": ud, "config": {key: cfg}},
             )
 
-    # as_doc / as_med interaction
     for as_doc, as_med in itertools.product([False, True], repeat=2):
         yield (
             f"format_doc{as_doc}_med{as_med}",
@@ -309,7 +300,6 @@ def _setting_scenarios():
 
 def _split_and_ffmpeg_scenarios():
     """Split ceilings, and the preset expansion that can drop a command."""
-    # split sizes
     for size, premium, ut in itertools.product(
         ["", "5000", "1GB", "8GB"], [True, False], [False, True]
     ):
@@ -321,7 +311,6 @@ def _split_and_ffmpeg_scenarios():
             },
         )
 
-    # ffmpeg presets
     ff_cases = [
         ("literal", [("-i", "a.mkv")], {}),
         ("named", ["mine"], {"FFMPEG_CMDS": {"mine": ["-c copy"]}}),
@@ -360,7 +349,6 @@ def _split_and_ffmpeg_scenarios():
 
 def _dump_and_thumb_scenarios():
     """Every shape a clone dump chat can be configured in, plus the thumbnail."""
-    # clone dump chats
     dumps = [
         DEST,
         str(DEST),
@@ -387,7 +375,6 @@ def _dump_and_thumb_scenarios():
                 },
             )
 
-    # thumb: "none" and a plain path must both be left alone
     for thumb in [None, "none", "/tmp/thumb.jpg"]:
         yield f"thumb_{thumb}", {"attrs": {"thumb": thumb}}
 

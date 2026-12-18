@@ -115,8 +115,6 @@ def uploader_module(monkeypatch):
         ),
         "bot": _stub("bot", intervals={"stopAll": False}),
         "bot.core": _pkg("bot.core"),
-        # DATABASE_URL starts empty so the default is "do not record"; the
-        # tests that want recording flip it through `recording` below.
         "bot.core.config_manager": _stub(
             "bot.core.config_manager",
             Config=SimpleNamespace(DATABASE_URL=""),
@@ -127,8 +125,6 @@ def uploader_module(monkeypatch):
             user_session=lambda: tg_client.user,
         ),
         "bot.helper": _pkg("bot.helper"),
-        # Real path: ``storage.copy_records`` imports nothing stubbed, so it is
-        # loaded for real from disk.
         "bot.helper.util": _pkg("bot.helper.util"),
         "bot.helper.storage": _pkg(
             "bot.helper.storage",
@@ -164,8 +160,6 @@ def uploader_module(monkeypatch):
             delete_message=AsyncMock(),
             rich_input=lambda text: ("rich", text),
         ),
-        # Real path: the uploader, flood pacer and media-group batcher all live
-        # in this package and load from disk.
         "bot.helper.upload": _pkg(
             "bot.helper.upload",
             str(root / "bot" / "helper" / "upload"),
@@ -239,8 +233,6 @@ def _make_uploader(uploader_module):
     client = None
 
     def _sent(kind, caption):
-        # A real message carries the client that sent it, because that is what
-        # ``Message.delete`` sends through and what a batched delete keys on.
         msg = FakeMessage(kind, caption=caption, registry=calls_by_id)
         msg._client = client
         return msg
@@ -252,8 +244,6 @@ def _make_uploader(uploader_module):
         return _sent("document", caption)
 
     async def send_media_group(chat_id, media, **_kwargs):
-        # what kind each member becomes follows what the batcher asked telegram
-        # for, so a group of split documents records back as documents
         kinds = [
             {"InputMediaDocument": "document", "InputMediaVideo": "video"}.get(
                 type(m).__name__, "photo"
@@ -326,9 +316,6 @@ def _units(uploader):
     return [(u["mode"], tuple(m["kind"] for m in u["media"])) for u in units]
 
 
-# ── the unit builders ───────────────────────────────────────────────
-
-
 def test_one_message_becomes_one_single_unit():
     msg = FakeMessage("video", caption="<code>a.mkv</code>")
 
@@ -395,9 +382,6 @@ def test_the_record_keeps_every_unit_of_a_large_task() -> None:
     assert units[-1]["msg"] == 6999
 
 
-# ── the uploader records while it sends ─────────────────────────────
-
-
 async def test_one_file_is_recorded_as_a_single_unit(uploader_module, monkeypatch):
     uploader = _recording(uploader_module, monkeypatch, _make_uploader(uploader_module))
 
@@ -418,7 +402,6 @@ async def test_an_album_is_recorded_as_one_group_unit(
     await uploader._upload_file("<code>b.jpg</code>", "b.jpg", "/tmp/b.jpg")
     await uploader._batcher.send_album()
 
-    # the two singles were struck when the album retired what it carried
     assert _units(uploader) == [("group", ("photo", "photo"))]
     unit = uploader._listener.copy_units[0]
     assert unit["msg"] == uploader._sent_msg.id
@@ -503,19 +486,6 @@ async def test_units_are_recorded_in_send_order(uploader_module, monkeypatch):
     assert ids == sorted(ids)
 
 
-# ── the database round trip ─────────────────────────────────────────
-#
-# What the copy-record methods write and read is pinned here at the SQL
-# boundary: a recorder stands in for the connection and captures every
-# statement, so a test can assert the SQL a method chose -- a parent upsert
-# into ``copy_tasks`` followed by a child delete-and-reinsert into
-# ``copy_units``/``copy_unit_media``, an offset prune over ``copy_tasks`` --
-# and the parameters it sent. The behavioural round trips -- that a saved
-# task keeps its units, that the prune leaves the newest MAX_TASK_RECORDS of
-# one user -- need a real store, so they live in ``test_pg_integration.py``
-# where PostgreSQL is actually running.
-
-
 class _Recorder:
     """The hermetic seam: records every query, answers from scripted rows.
 
@@ -526,8 +496,8 @@ class _Recorder:
 
     def __init__(self, *results):
         self._results = list(results)
-        self.writes = []  # (sql, params) of every _execute
-        self.reads = []  # (sql, params) of every _fetchone/_fetchall
+        self.writes = []
+        self.reads = []
 
     async def execute(self, sql, params):
         self.writes.append((sql, tuple(params)))
@@ -561,13 +531,11 @@ async def test_a_saved_record_writes_parent_rows_then_its_units():
 
     await dbm.save_copy_record(-1001, 7, 42, "a folder", units)
 
-    # parent upsert into copy_tasks, then a child delete-and-reinsert so a
-    # re-save of the same task can never leave stale units behind
     task_sql, task_params = recorder.writes[0]
     assert "INSERT INTO copy_tasks" in task_sql
     assert "ON CONFLICT (bot_id, cid, mid) DO UPDATE SET" in task_sql
     assert task_params[1:5] == (-1001, 7, 42, "a folder")
-    assert isinstance(task_params[5], int)  # at
+    assert isinstance(task_params[5], int)
 
     del_sql, del_params = recorder.writes[1]
     assert "DELETE FROM copy_units" in del_sql
@@ -579,7 +547,6 @@ async def test_a_saved_record_writes_parent_rows_then_its_units():
 
     media_sql, media_params = recorder.writes[3]
     assert "INSERT INTO copy_unit_media" in media_sql
-    # media columns are nullable; absent keys arrive as None
     assert media_params[1:] == (-1001, 7, 0, 0, "photo", None, None)
 
 
@@ -602,25 +569,20 @@ async def test_a_multi_unit_record_is_written_in_one_statement_per_table():
 
     await dbm.save_copy_record(-1001, 7, 42, "an album", units)
 
-    # upsert, child delete, one units insert, one media insert -- four, not the
-    # seven the per-row form produced
     assert len(recorder.writes) == 4
 
     unit_sql, unit_params = recorder.writes[2]
     assert "INSERT INTO copy_units" in unit_sql
-    # three rows flattened in order: bot_id, cid, mid, seq, mode, src_chat, src_msg
     bot = dbm_module.TgClient.ID
     assert unit_params == (
         bot, -1001, 7, 0, "single", -1001, 10,
         bot, -1001, 7, 1, "group", -1001, 11,
         bot, -1001, 7, 2, "single", None, None,
     )
-    # one placeholder group per row, so the two counts have to agree
     assert unit_sql.count("%s") == len(unit_params)
 
     media_sql, media_params = recorder.writes[3]
     assert "INSERT INTO copy_unit_media" in media_sql
-    # seq and idx are carried per row, so the album's order survives the batch
     assert media_params == (
         bot, -1001, 7, 0, 0, "photo", "f1", "one",
         bot, -1001, 7, 0, 1, "photo", "f2", None,
@@ -656,12 +618,10 @@ async def test_more_than_8191_media_rows_are_split_across_statements() -> None:
     media_writes = [
         w for w in recorder.writes if "INSERT INTO copy_unit_media" in w[0]
     ]
-    # 2,048 unit rows at 1,000 a statement -> three; 8,192 media rows -> nine
     assert len(unit_writes) == 3
     assert len(media_writes) == 9
     assert all(sql.count("%s") <= 1000 * 7 for sql, _ in unit_writes)
     assert all(sql.count("%s") <= 1000 * 8 for sql, _ in media_writes)
-    # every row arrives, in record order, across the chunks
     file_ids = [
         params[i] for _, params in media_writes for i in range(6, len(params), 8)
     ]
@@ -675,7 +635,7 @@ async def test_a_record_with_no_units_writes_no_child_rows():
 
     await dbm.save_copy_record(-1001, 7, 42, "nothing", [])
 
-    assert len(recorder.writes) == 2  # the upsert and the child delete
+    assert len(recorder.writes) == 2
     assert not [
         w for w in recorder.writes if "INSERT INTO copy_unit" in w[0]
     ]
@@ -688,12 +648,10 @@ async def test_saving_again_replaces_the_units_of_the_same_task():
     await dbm.save_copy_record(-1001, 7, 42, "old", [])
     await dbm.save_copy_record(-1001, 7, 42, "new", [{"mode": "single"}])
 
-    # each save is one parent upsert + one child delete + the unit inserts
-    assert len(recorder.writes) == 5  # 2 upserts, 2 deletes, 1 unit insert
+    assert len(recorder.writes) == 5
     assert recorder.writes[0][1][1:5] == (-1001, 7, 42, "old")
     assert recorder.writes[2][1][1:5] == (-1001, 7, 42, "new")
     assert "|| EXCLUDED" not in recorder.writes[0][0]
-    # the child delete runs on every save, so the second never duplicates
     assert [w for w in recorder.writes if "DELETE FROM copy_units" in w[0]] == [
         recorder.writes[1],
         recorder.writes[3],
@@ -705,12 +663,9 @@ async def test_saving_also_prunes_that_user():
 
     await dbm.save_copy_record(-1001, 7, 42, "a folder", [])
 
-    # The prune is the last statement of a save and it is one statement, whether
-    # it finds a stale row or not: parent upsert, child delete, prune.
     prune_sql, prune_params = recorder.writes[-1]
     assert "DELETE FROM copy_tasks" in prune_sql
     assert "SELECT cid, mid FROM copy_tasks" in prune_sql
-    # the bot id is sent twice, once for each side of the delete
     assert prune_params[0] == dbm_module.TgClient.ID
     assert prune_params[1] == dbm_module.TgClient.ID
     assert prune_params[2] == 42
@@ -721,7 +676,6 @@ async def test_saving_also_prunes_that_user():
 
 async def test_find_returns_only_the_records_of_that_task_id():
     rows = [
-        # two parents, each with one unit and one photo member
         {"bot_id": "999", "cid": -1001, "mid": 7, "user_id": 42, "name": "a",
          "at": 1, "seq": 0, "mode": "single", "src_chat": -1001, "src_msg": 10,
          "idx": 0, "kind": "photo", "file_id": None, "caption": None},
@@ -734,8 +688,6 @@ async def test_find_returns_only_the_records_of_that_task_id():
     found = await dbm.find_copy_records(7)
 
     assert [doc["_id"] for doc in found] == ["-1001:7", "-1002:7"]
-    # rows are shaped like the Mongo documents /copy reads: owner is ``user``
-    # and each unit carries its media list rebuilt in order
     assert found[0]["user"] == 42
     assert found[0]["units"] == [
         {"mode": "single", "chat": -1001, "msg": 10,
@@ -751,7 +703,6 @@ async def test_find_returns_only_the_records_of_that_task_id():
 
 
 async def test_find_rebuilds_a_parent_with_no_units_as_an_empty_list():
-    # a parent row with no matching unit rows (seq is NULL) yields units: []
     rows = [
         {"bot_id": "999", "cid": -1001, "mid": 7, "user_id": 42, "name": "a",
          "at": 1, "seq": None, "mode": None, "src_chat": None, "src_msg": None,
@@ -779,8 +730,6 @@ async def test_prune_deletes_what_it_selects_in_one_statement():
     assert recorder.reads == []
     assert len(recorder.writes) == 1
     sql, params = recorder.writes[0]
-    # the delete is over the same table its subquery reads, correlated on the
-    # bot id -- so what the subquery resolves is what the delete takes
     assert "DELETE FROM copy_tasks" in sql
     assert "WHERE bot_id = %s AND (cid, mid) IN (" in sql
     assert "SELECT cid, mid FROM copy_tasks" in sql

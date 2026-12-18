@@ -20,9 +20,6 @@ if TYPE_CHECKING:
 class SubprocRunner:
     """Runs one command against ``self._listener`` and reports how it ended."""
 
-    # Assigned by the subclass -- ``FFMpeg`` and ``SevenZ`` each take the
-    # listener in their own ``__init__`` -- and declared here because
-    # ``_run_cmd`` below is the only thing in this class that reads it.
     _listener: TaskListener
 
     async def _read_progress(self):

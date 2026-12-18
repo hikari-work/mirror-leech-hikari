@@ -21,8 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 SOURCE = ROOT / "bot/helper/telegram/message_utils.py"
 HARNESS = ROOT / "tools/archive/_phase12_diff.py"
 
-# (nama, teks yang dicari, pengganti). Tiap entri harus cocok tepat satu kali;
-# kalau tidak, mutasinya sudah basi dan skrip menolak menghitungnya.
 MUTANTS = [
     (
         "batas rentang tidak diurutkan",

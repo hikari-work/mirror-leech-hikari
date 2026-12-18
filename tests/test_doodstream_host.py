@@ -75,9 +75,6 @@ def _ok_body(direct_url="https://cdn.test/v/abc123?token=t&expiry=1"):
     }
 
 
-# ── matching ─────────────────────────────────────────────────────────
-
-
 def test_matches_every_mirror_and_a_subdomain(doodstream):
     for domain in doodstream.DOODSTREAM_DOMAINS:
         assert doodstream.is_doodstream_link(f"https://{domain}/e/abc123")
@@ -88,9 +85,6 @@ def test_lookalike_is_not_doodstream(doodstream):
     assert not doodstream.is_doodstream_link("https://notplaymogo.com/e/abc123")
     assert not doodstream.is_doodstream_link("https://playmogo.com.evil.test/e/x")
     assert not doodstream.is_doodstream_link("")
-
-
-# ── the descriptor the direct downloader consumes ────────────────────
 
 
 def test_handler_returns_the_mp4_with_the_cdn_headers(doodstream, monkeypatch):
@@ -110,7 +104,6 @@ def test_handler_returns_the_mp4_with_the_cdn_headers(doodstream, monkeypatch):
     assert resolved["total_size"] == 1234
     assert "Referer: https://playmogo.com/e/abc123" in resolved["header"]
     assert "User-Agent: UA2" in resolved["header"]
-    # the gateway is asked to range-probe, which is where the size comes from
     assert session.params[0]["verify"] == "true"
     assert session.params[0]["q"] == "https://dood.to/e/abc123"
 
@@ -157,9 +150,6 @@ def test_headers_fill_in_what_the_gateway_left_out(doodstream):
     assert headers["User-Agent"]
     assert headers["Referer"] == "https://playmogo.com/"
     assert headers["Accept-Encoding"] == "identity"
-
-
-# ── which answers are retryable ──────────────────────────────────────
 
 
 def test_rate_limit_is_retryable(doodstream):
@@ -221,9 +211,6 @@ def test_connection_error_is_retryable(doodstream):
     assert reason == "OSError"
 
 
-# ── backoff ──────────────────────────────────────────────────────────
-
-
 def test_retry_delay_backs_off_and_stays_capped(doodstream):
     assert 2 <= doodstream.doodstream_retry_delay(1) <= 3.5
     assert 4 <= doodstream.doodstream_retry_delay(2) <= 5.5
@@ -235,7 +222,6 @@ def test_retry_delay_backs_off_and_stays_capped(doodstream):
 
 def test_retry_delay_honours_retry_after(doodstream):
     assert 6 <= doodstream.doodstream_retry_delay(1, "6") <= 7.5
-    # a header the gateway sent as a date, or as nonsense, must not raise
     assert (
         2
         <= doodstream.doodstream_retry_delay(1, "Wed, 21 Oct 2015 07:28:00 GMT")
@@ -246,9 +232,6 @@ def test_retry_delay_honours_retry_after(doodstream):
 def test_retry_delay_is_jittered(doodstream):
     delays = {round(doodstream.doodstream_retry_delay(1), 6) for _ in range(20)}
     assert len(delays) > 1
-
-
-# ── the retry loop ───────────────────────────────────────────────────
 
 
 def test_handler_retries_a_rate_limit_then_succeeds(doodstream, monkeypatch):
@@ -284,7 +267,6 @@ def test_handler_does_not_retry_a_dead_link(doodstream, monkeypatch):
     with pytest.raises(doodstream.DirectDownloadLinkException, match="video not found"):
         doodstream.doodstream("https://playmogo.com/e/abc123")
 
-    # the canonical host is the only target for a playmogo link, so one read
     assert session.calls == 1
 
 

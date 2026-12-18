@@ -68,8 +68,6 @@ def mega_module(monkeypatch):
     status_utils_mod = ModuleType("bot.helper.util.status_utils")
     status_utils_mod.speed_string_to_bytes = lambda value: 0
 
-    # The real gateway/proxy-pool helpers live in bot/helper/net and bind
-    # Config at import time; this stub package lets them load from disk.
     net_pkg = ModuleType("bot.helper.net")
     net_pkg.__path__ = [
         str(project_root / "bot" / "helper" / "net")
@@ -80,8 +78,6 @@ def mega_module(monkeypatch):
         str(project_root / "bot" / "helper" / "download")
     ]
 
-    # curl_cffi is an optional runtime dependency of the shortener bypass and is
-    # not exercised here.
     shortener_mod = ModuleType(
         "bot.helper.download.url_shortener_bypass"
     )
@@ -103,8 +99,6 @@ def mega_module(monkeypatch):
     }.items():
         monkeypatch.setitem(sys.modules, name, mod)
 
-    # the real gateway helper binds Config at import time; drop any copy an
-    # earlier test left in sys.modules so it binds this fixture's stub
     sys.modules.pop("bot.helper.net.gateway", None)
     sys.modules.pop(
         "bot.helper.download.direct_link_generators", None
@@ -197,10 +191,10 @@ def test_url_encoded_fragment_is_decoded(mega_module):
 @pytest.mark.parametrize(
     "link",
     [
-        "https://mega.nz/folder/AbCd1234",  # key missing entirely
-        "https://mega.nz/folder/#somekey",  # handle missing
-        "https://mega.nz/",  # no handle, no key
-        "https://mega.nz/something/AbCd#key",  # not a share layout
+        "https://mega.nz/folder/AbCd1234",
+        "https://mega.nz/folder/#somekey",
+        "https://mega.nz/",
+        "https://mega.nz/something/AbCd#key",
     ],
 )
 def test_rejects_links_without_handle_and_key(mega_module, link):

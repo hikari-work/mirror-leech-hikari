@@ -21,16 +21,12 @@ from ..telegram.flood import flood_seconds
 
 LOGGER = getLogger(__name__)
 
-# Telegram's own wait, plus a margin: asking again the instant it expires tends
-# to earn a second, longer FloodWait.
 FLOOD_SLACK = 1.3
 
 
 class FloodPacer:
     """The gap left between two files, widened by floods and decayed by calm."""
 
-    # How wide that gap is allowed to grow, and how many flood-free files it
-    # takes to start closing it again.
     _MAX_PACE = 4.0
     _CALM_FILES = 5
 
@@ -41,8 +37,6 @@ class FloodPacer:
         on_wait: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
         self._is_cancelled = is_cancelled
-        # /copy opts into a floor: a replay has no upload to hide the gap in,
-        # and telegram counts every message either way. The default stays 0.
         self._min_pace = min_pace
         self._pace = min_pace
         self._calm = 0
@@ -92,18 +86,11 @@ class FloodPacer:
                 wait = flood_seconds(f) * FLOOD_SLACK
                 self.note_flood()
                 if self._min_pace:
-                    # A replay floors every retry at a second. A flood also
-                    # widens the gap, so sleep the widened gap rather than the
-                    # number telegram sent -- otherwise two floods in a row
-                    # retry at the same pace and earn a third. With no floor
-                    # (the uploader's default) the flood's number is the wait,
-                    # exactly as before.
                     wait = max(wait, self._pace)
                 LOGGER.warning(f"Rate limited on {name}: waiting {wait}s. {f}")
                 if self._on_wait is not None:
                     try:
                         await self._on_wait(wait)
                     except Exception as err:
-                        # A notice is courtesy; the replay is the job.
                         LOGGER.error(f"Flood wait notice failed: {err}")
                 await sleep(wait)

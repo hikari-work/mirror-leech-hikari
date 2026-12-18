@@ -11,8 +11,6 @@ class TelegramStatus(BaseStatus):
 
     def __init__(self, listener, obj, gid, status):
         super().__init__(listener, obj, gid)
-        # the size at hand-off: an upload is measured against what it was given,
-        # not against a listener size the pipeline may still change
         self._size = self.listener.size
         self._status = status
 

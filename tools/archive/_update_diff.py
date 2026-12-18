@@ -46,13 +46,6 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = "update.py"
-# The commit `update.py` was refactored out of -- the last one carrying the
-# module-level program, which the refactor replaced. Pinned rather than read
-# from `HEAD`: once the refactor is committed, `HEAD:update.py` is the new file
-# and the old side of this comparison would do nothing at all -- which reads as
-# "identical" for every scenario and as "caught" for every mutation. This one
-# is a merge commit that no rewrite of the fork's own commits touches, so
-# re-authoring them cannot orphan the pin.
 OLD_REV = "7176605064d4a1a97f3b3c692cb69819c9fbca81"
 
 PIP_ARGV = [
@@ -66,9 +59,6 @@ PIP_ARGV = [
     "requirements.txt",
 ]
 
-# The messages only the new side can log, one per pip outcome. They are
-# accounted for separately, like the pip call itself, because the old side has
-# no pip step to report on.
 PIP_OK = "Requirements are up to date"
 PIP_FAILED = (
     "Could not install requirements.txt; the bot starts with the packages"
@@ -81,8 +71,6 @@ STORED_REPO = "https://stored.invalid/y.git"
 STORED_BRANCH = "stored-branch"
 CONFIG_REPO = "https://config.invalid/x.git"
 
-# The cage reads the scenario from here rather than from a closure, so the
-# fakes keep their own complexity flat.
 _STATE: dict[str, Any] = {}
 _CALLS: list[Any] = []
 _RECORDS: list[tuple[str, str]] = []
@@ -287,15 +275,11 @@ def _problems(scenario: dict[str, Any], old: tuple, new: tuple) -> list[tuple]:
     new_calls, new_logs, new_connects, new_queries, new_outcome = new
     problems: list[tuple] = []
 
-    # The identity lines are normalised away: rewriting the author is the point
-    # of one change here, and it is pinned by tests/test_update_checkout_identity.py.
     git_old = [_without_identity(call) for call in old_calls]
     git_new = [_without_identity(call) for call in new_calls if not _is_pip(call)]
     if git_old != git_new:
         problems.append(("git calls", git_old, git_new))
 
-    # The old side is the contract for the git side of the order -- a stored row
-    # can add a `git` call the scenario's own config says nothing about.
     expected = ["git"] * len(git_old) + (["pip"] if scenario["pip_expected"] else [])
     actual = ["pip" if _is_pip(call) else "git" for call in new_calls]
     if expected != actual:

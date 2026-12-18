@@ -51,10 +51,6 @@ async def add_direct_download(listener, path, resume=False):
         path, listener, a2c_opt, lazy=details.get("lazy", "")
     )
     if resume:
-        # Before the first file, so the loop below finds the engine's downloads
-        # instead of adding a second copy of each. A resumed task skips the
-        # queue entirely: the transfer is already running, and the slot it held
-        # before the restart is one the empty queue has nothing to say about.
         await directListener.adopt_running()
 
     async with task_dict_lock:

@@ -23,13 +23,6 @@ ROOT = Path(__file__).resolve().parent.parent
 USERS = "bot/modules/users_settings.py"
 BOTS = "bot/modules/bot_settings.py"
 
-# Deviations we accept on purpose.
-#
-# The two entries below are the whole observable surface of the `eval()` ->
-# `settings.literals.parse_literal` fix. Rejecting non-literals is the point of
-# that change, and both scenarios already failed before it — only the wording of
-# the error sent back to the user moved, because `literal_eval` would otherwise
-# have dumped an AST repr at the user. Nothing else in 306 scenarios shifts.
 _LITERAL_HINT = (
     "eval() -> parse_literal: same rejection, error text gains a quoting hint"
 )
@@ -39,16 +32,7 @@ EXPECTED: dict[str, str] = {
 }
 
 
-# --------------------------------------------------------------------------
-# recording world
-# --------------------------------------------------------------------------
-
-
 class World:
-    # The modules do `from .. import user_data` at import time, which binds the
-    # container object once. Rebinding these in reset() would leave the modules
-    # pointing at a stale dict, so every container is created once here and only
-    # ever cleared in place.
     def __init__(self):
         self.calls: list = []
         self.user_data: dict = {}
@@ -86,11 +70,6 @@ class World:
 
 
 WORLD = World()
-
-
-# --------------------------------------------------------------------------
-# stub leaves
-# --------------------------------------------------------------------------
 
 
 async def _noop(*a, **k):
@@ -282,9 +261,6 @@ class TgClient(metaclass=_TgClientMeta):
     pass
 
 
-# --- pyrogram surface -----------------------------------------------------
-
-
 class InlineKeyboardButton:
     def __init__(self, text, callback_data=None, url=None):
         self.text = text
@@ -371,11 +347,6 @@ async def _gather(*aws, **kwargs):
         await aw
 
 
-# --------------------------------------------------------------------------
-# module graph
-# --------------------------------------------------------------------------
-
-
 def _stub(name, **attrs):
     m = ModuleType(name)
     for k, v in attrs.items():
@@ -419,8 +390,6 @@ def install_stubs():
         warning=lambda m: WORLD.record("log", m),
     )
 
-    # pyrogram must be stubbed *before* button_build executes, otherwise it
-    # binds the real InlineKeyboardMarkup and the menus stop being comparable.
     sys.modules.update({
         "pyrogram": _pkg("pyrogram"),
         "pyrogram.filters": _stub("pyrogram.filters", create=_create),
@@ -570,11 +539,6 @@ def load_pair(target: str, tag: str):
     return old, new
 
 
-# --------------------------------------------------------------------------
-# scenario plumbing
-# --------------------------------------------------------------------------
-
-
 FROM_USER = SimpleNamespace(id=1, mention="@u1")
 
 
@@ -700,10 +664,6 @@ def world(**knobs):
 
 NOTHING = lambda w: None  # noqa: E731
 
-
-# --------------------------------------------------------------------------
-# users_settings scenarios
-# --------------------------------------------------------------------------
 
 FULL_USER = dict(
     THUMBNAIL="thumbnails/1.jpg",
@@ -991,10 +951,6 @@ def _user_dump_scenarios():
     )
 
 
-# --------------------------------------------------------------------------
-# bot_settings scenarios
-# --------------------------------------------------------------------------
-
 BOT_CONFIG = dict(
     BASE_URL="http://x",
     BASE_URL_PORT=80,
@@ -1021,7 +977,6 @@ BOT_CONFIG = dict(
     UPSTREAM_REPO="https://x@github.com/a/b",
     USER_SESSION_STRING="",
     AUTHORIZED_CHATS="",
-    # Over 200 chars: viewing this sends a .txt file instead of an alert popup.
     NAME_SUBSTITUTE="s" * 250,
 )
 
@@ -1285,7 +1240,6 @@ def _bot_root_scenarios():
     )
 
 
-
 def user_scenarios():
     """Every users_settings scenario, in the order they were written."""
     yield from _user_render_scenarios()
@@ -1333,9 +1287,6 @@ def _run_with_interval(inner):
         return await inner(mod)
 
     return run
-
-
-# --------------------------------------------------------------------------
 
 
 def diff(a, b):

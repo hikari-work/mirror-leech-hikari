@@ -42,9 +42,6 @@ class _Message:
                 setattr(self, attr, media[attr])
 
 
-# ── message_media ───────────────────────────────────────────────────
-
-
 def test_a_message_with_no_media_has_none():
     assert mu.message_media(_Message()) is None
 
@@ -67,9 +64,6 @@ def test_the_earlier_entry_in_the_chain_wins():
     assert mu.message_media(_Message(document=document, photo=photo)) is document
     assert mu.message_media(_Message(photo=photo, video=video)) is photo
     assert mu.message_media(_Message(video=video)) is video
-
-
-# ── get_tg_link_message: the tg:// branch ───────────────────────────
 
 
 class _UserClient:
@@ -179,9 +173,6 @@ def _bot_returning(message):
     return get_messages
 
 
-# ── send_notice: a fresh message the user is told about ─────────────
-
-
 class _SendingBot:
     def __init__(self):
         self.calls: list[dict] = []
@@ -221,9 +212,6 @@ async def test_a_notice_can_follow_the_first_one_silently(monkeypatch):
 
     assert bot.calls[0]["disable_notification"] is True
     assert bot.calls[0]["message_thread_id"] is None
-
-
-# ── parse_tg_link: one grammar for both range forms ─────────────────
 
 
 TWO_LINK = (
@@ -322,9 +310,6 @@ def test_the_mode_keyword_is_only_read_after_a_telegram_link():
         "https://t.me/c/1/5-7 -doc",
         None,
     )
-
-
-# ── get_tg_link_message: ranges ─────────────────────────────────────
 
 
 class _ProbeBot:
@@ -430,9 +415,6 @@ async def test_trailing_text_does_not_change_a_single_link(monkeypatch):
 
     assert session == "bot"
     assert message.id == 42
-
-
-# ── get_tg_link_batch: links mode ───────────────────────────────────
 
 
 class _TextMessage:

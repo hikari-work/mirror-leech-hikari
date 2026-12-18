@@ -34,21 +34,11 @@ from .. import DOWNLOAD_DIR, LOGGER, task_dict, task_dict_lock
 from ..helper.storage.db_handler import database
 from ..helper.util.task_args import load_args
 
-# Engines whose transfers survive the restart, and so can be adopted. The rest
-# -- yt-dlp, mega, telegram, the debrid links -- do their work in threads and
-# subprocesses of the bot process itself, which is why nothing is left of them
-# to pick up.
 ADOPTABLE = frozenset({"aria2", "qbit", "direct"})
 
-# The two ``state`` values worth coming back to. ``dl`` is re-attached to the
-# engine still holding its bytes; ``up`` re-enters the upload over files that
-# already sit final on disk. ``post`` is past neither -- its subprocesses died
-# with the bot -- so nothing is left of it to pick up.
 STATE_DOWNLOADING = "dl"
 STATE_UPLOADING = "up"
 
-# Where a bulk child's synthetic id starts. Bulk tasks are left to the notifier
-# -- see ``_why``.
 BULK_MID_FLOOR = 10**9
 
 
@@ -67,11 +57,8 @@ async def recover_tasks() -> None:
         return
 
     recovered: set[int] = set()
-    # Non-numeric directories a resumed task owns, so the sweep must not touch
-    # them: a same-dir batch uploads out of its ``sd*`` staging directory.
     keep_dirs: set[str] = set()
     unplaced: list[tuple[dict, str]] = []
-    # One representative message per chat, for the status message at the end.
     chats: dict[int, object] = {}
     for row in rows:
         mid = row["mid"]
@@ -87,18 +74,11 @@ async def recover_tasks() -> None:
             chats.setdefault(row["cid"], listener.message)
             if listener.up_dir:
                 keep_dirs.add(ospath.basename(listener.up_dir))
-        # Either way the row has done its job. It exists to survive the gap
-        # between the crash and this pass; a second boot must not find it
-        # again, and a task that could not be placed is the notifier's to
-        # report rather than this pass's to retry forever.
         await database.rm_active_task(mid)
 
     await _sweep(recovered, keep_dirs)
     for row, reason in unplaced:
         LOGGER.warning(f"Task {row['mid']} in chat {row['cid']} not resumed: {reason}")
-    # One status message per chat, and only after every task is back: it renders
-    # the whole task list, so sending it per task would show each chat a partial
-    # list and pay for the privilege.
     for message in chats.values():
         await _announce(message)
 
@@ -238,15 +218,8 @@ async def _adopt_qbit(listener, row: dict, data: dict):
     torrent = found[0]
     listener.name = torrent.name
     listener.is_torrent = True
-    # Nothing is started or stopped here. ``queued`` is the bot's own admission
-    # queue, which is empty at boot, and the torrent's own state is read off its
-    # info by the status object -- so a torrent the dead process had paused for
-    # the user's file selection must not be started out from under them.
     async with task_dict_lock:
         task_dict[row["mid"]] = QbittorrentStatus(listener)
-    # Registers the tag in ``qb_torrents`` and, if nothing else is watching,
-    # starts the listener loop -- without which no torrent event would find this
-    # task again.
     await on_download_start(tag)
     LOGGER.info(f"Resumed qBittorrent task {row['mid']}: {torrent.name}")
     return listener
@@ -407,9 +380,6 @@ async def _sweep(
 
     await _sweep_download_dir(keep, keep_dirs)
     try:
-        # ``purgeDownloadResult`` rather than ``remove_all``: it forgets the
-        # finished and failed downloads -- the ones no task is waiting on any
-        # more -- and leaves the running ones alone.
         await TorrentManager.aria2.purgeDownloadResult()
     except Exception as e:
         LOGGER.error(f"Unable to purge aria2 results: {e}")

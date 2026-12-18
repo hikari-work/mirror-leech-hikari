@@ -107,8 +107,6 @@ class MediaPipelineMixin(TaskConfigHost):
         if not self.files_to_proceed:
             return dl_path
         t_path = dl_path
-        # `code` feeds the `return` at the end of the method; it is reset per
-        # directory inside the loop, which never runs if the tree is empty.
         code = 0
         LOGGER.info(f"Extracting: {self.name}")
         sevenz = await self._sevenz_status(gid, "Extract")
@@ -294,15 +292,6 @@ class MediaPipelineMixin(TaskConfigHost):
                                             await f.write(txt)
                                         var_cmd[index + 1] = f"{dirpath}/mltb.txt"
                                     else:
-                                        # The one file this iteration is for.
-                                        # ``f_path`` holds two things by design
-                                        # -- that path, or the list of files a
-                                        # concat folded together, which the
-                                        # cleanup below tells apart with an
-                                        # ``isinstance``. Only the path form
-                                        # belongs in a command line, and a
-                                        # concat names its input as mltb.txt,
-                                        # which is the branch above.
                                         var_cmd[index + 1] = f_path  # pyrefly: ignore[unsupported-operation]
                                 elif is_telegram_link(cmd[index + 1]):
                                     msg = (
@@ -586,8 +575,6 @@ class MediaPipelineMixin(TaskConfigHost):
         the task to a new path, so it answers with nothing and the caller keeps
         the path it already had.
         """
-        # ``_resolve_split_sizes`` reduced the typed "-sp 2g" to a byte count
-        # before the download started, so only the number reaches here.
         limit: int = self.split_size  # pyrefly: ignore[bad-assignment]
         self.files_to_proceed = {}
         if self.is_file:

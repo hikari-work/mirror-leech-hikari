@@ -53,8 +53,6 @@ class ButtonMaker:
         position: str | None = None,
         style: str | ButtonStyle = ButtonStyle.DEFAULT,
     ) -> None:
-        # ``key`` is sometimes a number -- a bitrate or a quality index -- and
-        # Telegram wants every button label as a string.
         button = InlineKeyboardButton(
             text=str(key), callback_data=data, style=_button_style(style)
         )

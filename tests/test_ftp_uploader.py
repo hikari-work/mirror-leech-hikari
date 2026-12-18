@@ -160,9 +160,6 @@ def tree(root: Path, *relative_paths: str) -> Path:
     return root
 
 
-# ── one task, one folder ────────────────────────────────────────────
-
-
 async def test_one_task_lands_in_one_folder_named_after_its_id(server, tmp_path):
     """The payload folder is peeled off, so 10032/ holds the album's files."""
     up_dir = tmp_path / "10032"
@@ -216,9 +213,6 @@ async def test_the_login_uses_the_configured_credentials(server, tmp_path):
 
     assert server.connected == ("server.test", 21)
     assert server.login_args == ("mirror", "secret")
-
-
-# ── what may go wrong ───────────────────────────────────────────────
 
 
 async def test_a_missing_credential_fails_before_connecting(
@@ -308,7 +302,6 @@ async def test_explicit_tls_protects_the_transfer(server, tmp_path, monkeypatch)
 
     assert len(FakeTLS.instances) == 1
     assert FakeTLS.instances[0].protected is True
-    # The plain server from the fixture was never opened.
     assert server.login_args is None
 
 
@@ -326,6 +319,4 @@ async def test_a_missing_tls_close_notify_after_stor_is_not_a_failure(
     assert listener.completed is not None
     assert listener.completed[2] == 1
     assert listener.completed[3] == 0
-    # The STOR reply the unwrap never read is drained, so the next command
-    # does not receive it as its own answer.
     assert FakeTLS.instances[0].drained == 1

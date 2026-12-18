@@ -78,7 +78,6 @@ async def test_the_metadata_poll_waits_between_calls(qbit):
 
     assert torrent.hash == "hash-3"
     assert info.polls == 3
-    # one gap per pair of consecutive polls
     assert qbit.slept == [1, 1]
 
 
@@ -90,5 +89,4 @@ async def test_a_torrent_that_never_arrives_stops_polling(qbit):
     assert await qbd._wait_for_metadata(listener, "meta") is None
     assert info.polls == 1
     assert qbit.deleted == ["meta"]
-    # giving up costs no wait -- there is nothing left to poll for
     assert qbit.slept == []

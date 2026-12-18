@@ -24,8 +24,6 @@ from __future__ import annotations
 
 import ast
 
-# One entry, deliberately. Anything added here becomes callable by any sudo user
-# who can reach the settings menu, so it must be a pure value constructor.
 _ALLOWED_CALLS = {"float": float}
 
 
@@ -34,10 +32,6 @@ class _FoldAllowedCalls(ast.NodeTransformer):
 
     def visit_Call(self, node):
         self.generic_visit(node)
-        # Only a bare name has an ``id``; ``os.system(...)`` puts an
-        # ``ast.Attribute`` there, and "" is a key the whitelist does not have,
-        # so it lands in the reject below with the call spelled out by
-        # ``unparse``.
         called = getattr(node.func, "id", "")
         func = _ALLOWED_CALLS.get(called)
         if func is None:

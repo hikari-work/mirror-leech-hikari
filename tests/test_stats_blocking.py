@@ -28,8 +28,6 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 _MARKER = "<<<CPU-CALLS-JSON>>>"
 
-# Read-only fakes for every psutil probe the handler makes, plus the reply. The
-# spy is the point: it records how each cpu_percent call was made.
 _PROBE = f"""
 import asyncio
 import json
@@ -87,8 +85,6 @@ def test_stats_never_asks_psutil_to_sample_the_cpu():
     """An ``interval`` is a sleep, and the sleep is on the event loop."""
     calls = _cpu_calls()
 
-    # both readings still happen -- this is about how, not whether
     assert len(calls) == 2
     assert [call for call in calls if "interval" in call["kwargs"]] == []
-    # the per-core reading is still per-core
     assert calls[0]["kwargs"] == ["percpu"]

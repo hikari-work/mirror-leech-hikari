@@ -54,8 +54,6 @@ async def select(_, message):
     try:
         await task.update()
         id_ = task.hash() if task.listener.is_qbit else task.gid()
-        # A task still sitting in the bot's own queue has nothing to pause; it
-        # only needs the id, for the selection buttons below.
         if not task.queued:
             if task.listener.is_qbit:
                 await TorrentManager.qbittorrent.torrents.stop([id_])

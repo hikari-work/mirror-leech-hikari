@@ -19,7 +19,6 @@ from ..util.status_utils import get_readable_message
 from .flood import flood_seconds
 
 if TYPE_CHECKING:
-    # For ``chat_of``'s signature only; nothing here builds either one.
     from pyrogram import Client
     from pyrogram.types import CallbackQuery, Chat, Message
 
@@ -252,9 +251,6 @@ async def send_notice(
     """
     chat_id = chat_of(message).id
     if chat_id is None:
-        # ``chat_of`` documents the opposite, but the type still says optional;
-        # refusing here keeps the assumption from becoming a TypeError inside
-        # pyrogram's argument validation.
         LOGGER.error("Cannot send a notice: the message has no chat")
         return "No chat to send to"
     try:
@@ -265,9 +261,6 @@ async def send_notice(
             disable_notification=not notify,
         )
         if sent is None:
-            # pyrogram types a send as optional: None is the send that went
-            # through without a message object to report. Still an error string
-            # to the caller, which is the other half of this return shape.
             return "Telegram returned no message for the notice"
         return sent
     except (FloodWait, FloodPremiumWait) as f:
@@ -677,8 +670,6 @@ async def _range_messages(
         messages, _ = await _fetch_range(user_client, parsed)
         return messages, "user"
     if missing and user_client:
-        # A bot in a channel sees only what was posted while it was a member;
-        # the requester's session can read the rest.
         extra, _ = await _fetch_range(user_client, parsed, missing)
         if extra:
             messages.extend(extra)
@@ -811,11 +802,6 @@ async def send_status_message(msg, user_id=0, force=False):
     throttled = False
     async with task_dict_lock:
         if sid in status_dict:
-            # every task asks for the status message when it starts, and a bulk
-            # starts a hundred of them within a few seconds. Re-sending here
-            # costs a send plus a delete each time, which is what earns the
-            # FloodWait that then stalls the batch, so outside the window the
-            # existing message is edited in place instead of being replaced.
             if (
                 not force
                 and time() - status_dict[sid].get("sent_at", 0) < STATUS_RESEND_INTERVAL
@@ -855,5 +841,4 @@ async def send_status_message(msg, user_id=0, force=False):
                 Config.STATUS_UPDATE_INTERVAL, update_status_message, sid
             )
     if throttled:
-        # locks are not reentrant, so the edit happens after the release
         await update_status_message(sid)

@@ -35,8 +35,6 @@ def ph_module(monkeypatch):
 
     exceptions_mod.DirectDownloadLinkException = DirectDownloadLinkException
 
-    # The real gateway helper lives in bot/helper/net and binds Config at
-    # import time; this stub package lets it load from disk.
     net_pkg = ModuleType("bot.helper.net")
     net_pkg.__path__ = [
         str(project_root / "bot" / "helper" / "net")
@@ -59,8 +57,6 @@ def ph_module(monkeypatch):
     }.items():
         monkeypatch.setitem(sys.modules, name, mod)
 
-    # the real gateway helper binds Config at import time; drop any copy an
-    # earlier test left in sys.modules so it binds this fixture's stub
     sys.modules.pop("bot.helper.net.gateway", None)
     sys.modules.pop(
         "bot.helper.download.pornhub_scraper", None

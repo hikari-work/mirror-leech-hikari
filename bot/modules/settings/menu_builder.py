@@ -86,8 +86,6 @@ async def build_settings(from_user, stype="main"):
         await _render_line(menu.options[key], user_dict, user_id)
         for key in menu.lines
     ]
-    # The header always joins with a single newline; only the options are
-    # separated by `menu.separator` (the main screen double-spaces them).
     text = (
         menu.header.format(name=from_user.mention)
         + "\n"
@@ -109,11 +107,7 @@ def build_option_menu(option, user_id):
     kind = opt.kind if opt is not None else "text"
     buttons = ButtonMaker()
 
-    # A thumbnail is set by uploading a photo, so it has no stored value to
-    # reset — hence "file" losing the Reset button.
     if kind == "copy":
-        # Nothing to type here: a preset is a name plus a list of chats, and
-        # both are built on screens of their own.
         buttons.data_button("Manage Presets", f"userset {user_id} copyp")
     else:
         set_action = "file" if kind == "file" else "set"
@@ -123,8 +117,6 @@ def build_option_menu(option, user_id):
     buttons.data_button("Remove", f"userset {user_id} remove {option}")
 
     if kind == "ffmpeg":
-        # Per-key editing needs the user's own dict; the variables editor and
-        # the viewer are happy with the Config fallback too.
         if user_dict.get(option, False):
             _add_one_remove_one(buttons, user_id, option)
         if resolve_ffmpeg_cmds(user_dict):

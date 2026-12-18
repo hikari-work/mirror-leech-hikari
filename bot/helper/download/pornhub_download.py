@@ -47,8 +47,6 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
         }
         if headers:
             opts["http_headers"] = headers
-        # yt-dlp declares ``params`` as a TypedDict of every option it knows;
-        # this one is built per download, headers included.
         with YoutubeDL(opts) as ydl:  # pyrefly: ignore[bad-argument-type]
             ydl.download([url])
 
@@ -61,8 +59,6 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
             await makedirs(base, exist_ok=True)
 
         dest = ospath.join(base, name)
-        # filled by the download itself, on the worker thread it runs on; read
-        # here once that call has returned
         finished: list[str] = []
         self._current_downloaded = 0
         try:
@@ -78,9 +74,6 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
         LOGGER.info(f"PornHub: [{self._done_count}/{self._total_count}] {name}")
 
         if stream is not None:
-            # *dest* is the fallback and not the usual answer: yt-dlp reports
-            # the file it moved into place, and says nothing about one it did
-            # not have to move
             for path in finished or [dest]:
                 await stream.submit(path)
         return True
@@ -94,7 +87,6 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
             try:
                 landed = await self._fetch_video(entry, base, headers, stream)
             except SystemExit:
-                # the progress hook raises this when the user cancels mid-mux
                 return failed
             if not landed:
                 failed += 1
@@ -129,8 +121,6 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
 
         stream = None
         if self._listener.stream_upload:
-            # imported here: this is the download side of the package the
-            # component uploads through
             from ..upload.stream_uploader import StreamUploader
 
             stream = StreamUploader(self._listener, base)
@@ -140,8 +130,6 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
         try:
             failed = await self._walk_videos(videos, base, headers, stream)
         finally:
-            # in a finally so a cancelled channel still gives the uploader back
-            # what it was sent, before the outcome below ends the task
             if stream is not None:
                 await stream.drain()
 

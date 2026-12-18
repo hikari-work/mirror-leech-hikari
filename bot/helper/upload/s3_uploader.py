@@ -186,15 +186,10 @@ class S3Uploader:
     def __init__(self, listener: TaskListener, path: str) -> None:
         self._listener = listener
         self._path = path
-        # Where the object keys are relative to, decided in ``upload`` -- the
-        # payload directory when there is one, the task directory otherwise.
         self._walk_root = path
         self._prefix = object_prefix(listener)
         self._bucket = Config.S3_BUCKET
         self._client: Any = None
-        # How one file is split into parts never changes within a task, and the
-        # answer is a plain object built from config -- so it is built once here
-        # rather than per file in the transfer loop.
         self._transfer_config = _transfer_config()
         self._callback = _ProgressCallback(self)
         self._lock = Lock()
@@ -228,9 +223,6 @@ class S3Uploader:
         if error:
             await self._listener.on_upload_error(error)
             return
-        # Off the loop: this imports boto3 and builds a session that reads
-        # credentials off disk, all of it synchronous, and the event loop it
-        # would otherwise run on is shared by every task in the bot.
         self._client = await sync_to_async(_make_client)
         try:
             self._walk_root = self._root()
@@ -251,9 +243,6 @@ class S3Uploader:
                         return
             await self._finish()
         finally:
-            # A cancelled or failed task returns from inside the loop above, and
-            # nothing else holds this client -- left open it keeps its
-            # connections until the garbage collector gets to it.
             await self._close_client()
 
     async def _close_client(self) -> None:
@@ -310,7 +299,6 @@ class S3Uploader:
                 Config=self._transfer_config,
             )
         except _UploadCancelled:
-            # the listener knows; the caller stops walking the rest
             return
         except Exception as err:
             LOGGER.error(f"Bucket upload failed for {key}: {err}")

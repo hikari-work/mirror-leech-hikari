@@ -20,7 +20,6 @@ from .menu import update_rss_menu
 from .monitor import resume_or_start
 from .store import handler_dict, rss_dict_lock, save_user
 
-# The flags a subscription understands, for `arg_parser`.
 _SUB_FLAGS = ("-c", "-inf", "-exf", "-stv")
 
 
@@ -33,11 +32,6 @@ def _arg_base(args):
 def _filter_groups(value: str) -> list[list[str]]:
     """`"1080 or 720|x264"` -> `[["1080", "720"], ["x264"]]`."""
     return [group.split(" or ") for group in value.split("|")]
-
-
-# ---------------------------------------------------------------------------
-# subscribe
-# ---------------------------------------------------------------------------
 
 
 def _parse_sub_args(args):
@@ -179,11 +173,6 @@ async def rss_sub(_, message, pre_event):
         await send_message(message, msg)
         resume_or_start(await CustomFilters.is_sudo(message))
     await update_rss_menu(pre_event)
-
-
-# ---------------------------------------------------------------------------
-# edit
-# ---------------------------------------------------------------------------
 
 
 async def _apply_edit(user_id, title, args):

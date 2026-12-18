@@ -45,10 +45,6 @@ class _Ctx(NamedTuple):
 
     client: Client
     query: CallbackQuery
-    # `query.message`, which pyrogram leaves optional for a callback on a
-    # message too old to be in its cache. Every button here comes from a menu
-    # the bot has open, so it is there; `rss_listener` is where that is
-    # assumed, and the actions below read it freely.
     message: Message
     user_id: int
     action: str
@@ -58,18 +54,8 @@ class _Ctx(NamedTuple):
 
 class _Action(NamedTuple):
     run: Callable
-    # When the prompt this user may be replying to gets cancelled: "first"
-    # before the gate below, "late" after the callback is answered, None never.
-    #
-    # The old chain was not uniform about this, and the difference is not
-    # cosmetic: `close`, `back` and `sub` answered the query *before* clearing,
-    # so an `answer()` that raises (an expired callback does) leaves the pending
-    # prompt alive, while every gated action had already cleared it by then.
-    # Hence a field rather than one tidy order for all of them.
     wait: str | None = "first"
-    # "user": the target must have feeds. "any": somebody must. None: no gate.
     needs: str | None = None
-    # False when the action answers the callback query itself.
     answer: bool = True
 
 
@@ -83,8 +69,6 @@ _DELUSER_PROMPT = (
     "Timeout: 60 sec."
 )
 
-# Trailing whitespace included: this was a triple-quoted literal indented
-# inside the old if/elif chain, and the user sees what it sends.
 _EDIT_PROMPT = (
     "Send one or more rss titles with new filters or command separated by new line.\n"
     "Examples:\n"
@@ -97,7 +81,6 @@ _EDIT_PROMPT = (
     "            "
 )
 
-# action -> (prompt text, the handler that reads the reply)
 _PROMPTS = {
     "sub": (RSS_HELP_MESSAGE, rss_sub),
     "get": (_GET_PROMPT, rss_get),
@@ -105,7 +88,6 @@ _PROMPTS = {
     "deluser": (_DELUSER_PROMPT, rss_delete),
 }
 
-# The three actions that take a list of titles also offer "do all of mine".
 _BULK_BUTTON = {
     "pause": ("Pause AllMyFeeds", "uallpause"),
     "resume": ("Resume AllMyFeeds", "uallresume"),
@@ -246,7 +228,6 @@ _ACTIONS: dict[str, _Action] = {
     "setchat": _Action(_act_setchat, wait=None, answer=False),
 }
 
-# Checked after the exact table above; no exact action starts with either.
 _PREFIX_ACTIONS = (
     ("uall", _Action(_act_user_bulk, needs="user")),
     ("all", _Action(_act_global_bulk, wait=None, needs="any")),

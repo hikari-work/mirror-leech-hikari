@@ -104,11 +104,6 @@ def _fit_telegram_photo(path: str) -> tuple[str, str | None]:
         return path, None
 
 
-# Two questions get asked about nearly every file: get_document_type() wants
-# its streams, get_media_info() wants its format. Each used to spawn its own
-# ffprobe, back to back on the same file, for every single upload. Ask for both
-# at once and keep the answer, keyed on size and mtime so a file that ffmpeg
-# rewrote gets probed again.
 _PROBE_CACHE = OrderedDict()
 _PROBE_CACHE_LIMIT = 32
 
@@ -129,7 +124,6 @@ async def _ffprobe(path):
     try:
         stat = await aiostat(path)
     except OSError:
-        # nothing to key a cache entry on, and ffprobe is about to fail anyway
         return await cmd_exec(cmd)
     key = (stat.st_size, stat.st_mtime_ns)
     cached = _PROBE_CACHE.get(path)
@@ -400,9 +394,6 @@ class FFMpeg(SubprocRunner):
         self._listener = listener
         self._processed_bytes = 0
         self._last_processed_bytes = 0
-        # Everything ffmpeg reports about its own progress arrives as a fraction
-        # of a second, so these start at zero as floats rather than being
-        # widened to one on the first line of output.
         self._processed_time: float = 0
         self._last_processed_time: float = 0
         self._speed_raw: float = 0
@@ -440,12 +431,6 @@ class FFMpeg(SubprocRunner):
         self._last_processed_bytes = 0
 
     async def _read_progress(self):
-        # ``run_subproc`` puts the process on the listener before it calls this,
-        # so it is there. Read once rather than through the listener on every
-        # line: the same object for the whole loop, and a task that clears the
-        # attribute while this is mid-read ends the loop instead of raising out
-        # of it. No stdout means nothing to read -- ``-progress pipe:1`` is on
-        # every command this runs for, so that is the "not our process" case.
         subproc = self._listener.subproc
         if subproc is None or subproc.stdout is None:
             return

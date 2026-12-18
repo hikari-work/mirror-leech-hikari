@@ -29,7 +29,6 @@ from ..util.media_utils import create_thumb
 from ..util.task_manager import disk_space_refusal, user_limit_refusal
 from ._host import TaskConfigHost
 
-# Telegram's per-file ceiling for a bot token; a premium user session raises it.
 BOT_MAX_SPLIT_SIZE = 2097152000
 
 TRANSMISSION_PREFIXES = ("b:", "u:", "h:")
@@ -146,15 +145,12 @@ class SettingsResolverMixin(TaskConfigHost):
         if error:
             raise ValueError(error)
 
-    # ── plain settings ──────────────────────────────────────────────────
 
     def _resolve_name_substitutions(self) -> None:
         """Parse the rename rules from ``old/new | old/new`` into pairs."""
         spec = self.name_sub or _setting_for(
             self.user_dict, "NAME_SUBSTITUTE", Config.NAME_SUBSTITUTE
         )
-        # No rules stays the empty string rather than becoming ``[[""]]``: the
-        # stage list in TaskListener gates on this being falsy.
         if isinstance(spec, str) and spec:
             spec = [x.split("/") for x in spec.split(" | ")]
         self.name_sub = spec
@@ -193,13 +189,10 @@ class SettingsResolverMixin(TaskConfigHost):
             return
         msg, _ = await get_tg_link_message(self.thumb, self.user_id)
         if isinstance(msg, list):
-            # A range resolves to a list of links; a thumbnail is one message
-            # by definition, so a range simply has none.
             self.thumb = ""
             return
         self.thumb = await create_thumb(msg) if msg.photo or msg.document else ""
 
-    # ── ffmpeg presets ──────────────────────────────────────────────────
 
     def _resolve_ffmpeg_commands(self) -> None:
         """Turn the requested preset names into runnable command lines."""
@@ -242,7 +235,6 @@ class SettingsResolverMixin(TaskConfigHost):
             if Counter(list(variables)) == Counter(list(values.keys())):
                 yield template.format(**values)
 
-    # ── upload destination and the session that uploads ─────────────────
 
     async def _resolve_upload_destination(self) -> None:
         """Settle where the files go and which session is able to send them."""
@@ -254,7 +246,6 @@ class SettingsResolverMixin(TaskConfigHost):
             if not self.user_transmission or self.hybrid_leech:
                 await self._verify_dest_for_bot()
         elif (self.user_transmission or self.hybrid_leech) and not self.is_super_chat:
-            # uploading back into a PM: neither trick applies
             self._downgrade_to_bot_session()
 
     def _downgrade_to_bot_session(self) -> None:
@@ -318,9 +309,6 @@ class SettingsResolverMixin(TaskConfigHost):
         try:
             chat = await get_dest_chat(TgClient.user, self.up_dest)
         except ChatLookupError as e:
-            # a rate limit is not an answer about the chat, but the user
-            # session has nothing to fall back on here, so the task goes
-            # on through the bot rather than failing
             LOGGER.warning(
                 f"Can't check the destination chat for the user session: {e}"
             )
@@ -345,7 +333,6 @@ class SettingsResolverMixin(TaskConfigHost):
         """Check the user session may manage the chat and delete its messages."""
         user = TgClient.user
         if user is None:
-            # No user session to verify -- nothing to hand the upload to.
             self._downgrade_to_bot_session()
             return
         try:
@@ -370,9 +357,6 @@ class SettingsResolverMixin(TaskConfigHost):
         try:
             chat = await get_dest_chat(self.client, self.up_dest)
         except ChatLookupError as e:
-            # "could not ask" must not come out as "not there": that is
-            # what turned one FloodWait during a bulk into a batch of
-            # links reported dead while every one of them was fine
             self._dest_unverified("the destination chat", e)
         if chat is None:
             if not self.user_transmission:
@@ -404,8 +388,6 @@ class SettingsResolverMixin(TaskConfigHost):
 
     async def _verify_bot_can_reach_dest(self) -> None:
         """Check a non-group destination has actually started the bot."""
-        # unverified means unverified: an unanswered probe leaves this True so
-        # the task is not told to start a bot it has already started
         reachable = True
         try:
             reachable = await can_reach_dest(self.client, self.up_dest)
@@ -414,12 +396,9 @@ class SettingsResolverMixin(TaskConfigHost):
         if not reachable:
             raise ValueError("Start the bot and try again!")
 
-    # ── splitting ───────────────────────────────────────────────────────
 
     def _resolve_split_sizes(self) -> None:
         """Fix the split size and the ceiling telegram will accept for it."""
-        # ``-sp`` arrives as the text the user typed ("2g"); the two fallbacks
-        # below are byte counts already, so only the typed form needs parsing.
         size = self.split_size
         if isinstance(size, str):
             size = int(size) if size.isdigit() else get_size_bytes(size) if size else 0
@@ -434,7 +413,6 @@ class SettingsResolverMixin(TaskConfigHost):
         )
         self.split_size = min(size, self.max_split_size)
 
-    # ── clone dump chats ────────────────────────────────────────────────
 
     def _resolve_clone_dump_chats(self) -> None:
         """Index every extra dump chat by id, ready to record what was sent.
@@ -455,7 +433,6 @@ class SettingsResolverMixin(TaskConfigHost):
             for entry in _as_dump_entries(self.clone_dump_chats)
         }
 
-    # ── copy presets ────────────────────────────────────────────────────
 
     async def _resolve_copy_preset(self) -> None:
         """Point this task's copies at the preset ``-c`` named.

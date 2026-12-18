@@ -171,9 +171,6 @@ def tree(root: Path, count: int, suffix: str = ".mkv", size: int = 10) -> Path:
     return root
 
 
-# --------------------------------------------------------------- get_path_size
-
-
 async def test_a_tree_is_sized_without_a_call_per_file(
     hops: _HopCounter, fs_calls: _AsyncFsSpy, tmp_path: Path
 ) -> None:
@@ -263,7 +260,6 @@ async def test_a_link_inside_the_tree_is_followed(tmp_path: Path) -> None:
     outside.write_bytes(b"x" * 100)
     (root / "linked.bin").symlink_to(outside)
 
-    # the two real files, plus the link counted as the target it points at
     assert await fu.get_path_size(str(root)) == 2 * 13 + 100
 
 
@@ -304,9 +300,6 @@ async def test_an_absent_path_answers_zero(
     assert await fu.get_path_size(str(tmp_path / "nope")) == 0
 
 
-# ------------------------------------------------------------------ walk_files
-
-
 async def test_walk_files_returns_every_path_in_one_hop(
     hops: _HopCounter, fs_calls: _AsyncFsSpy, tmp_path: Path
 ) -> None:
@@ -329,9 +322,6 @@ async def test_walk_files_still_walks_deepest_first(tmp_path: Path) -> None:
 
     assert found[0] == str(deep / "f0.mkv")
     assert found[-1] == str(root / "f0.mkv")
-
-
-# ------------------------------------------------------- the extension filters
 
 
 async def test_the_extension_tuple_is_built_once_for_a_whole_tree(
@@ -399,9 +389,6 @@ async def test_filtering_leaves_the_event_loop(hops: _HopCounter, tmp_path: Path
 
     assert hops.threads
     assert all(t is not threading.main_thread() for t in hops.threads)
-
-
-# ---------------------------------------------------------------- clean_unwanted
 
 
 async def test_clean_unwanted_drops_markers_and_unwanted_trees(

@@ -88,9 +88,6 @@ def disk(monkeypatch):
     return SimpleNamespace(sizes=sizes, walked=walked)
 
 
-# ── _user_tasks / _tasks_size ───────────────────────────────────────
-
-
 async def test_only_the_asking_users_tasks_are_gathered(caps):
     caps.update({1: _status(OTHER, mid=1), 2: _status(USER, mid=2)})
     assert [task.mid for task in await tm._user_tasks(USER)] == [2]
@@ -101,7 +98,6 @@ async def test_tasks_size_adds_up_the_declared_sizes(caps):
 
 
 async def test_a_task_with_no_declared_size_is_measured_on_disk(disk):
-    # aria2 and qbittorrent leave listener.size at 0 until the download ends
     disk.sizes[_dir(5)] = 700
     assert await tm._tasks_size([_task(USER, mid=5)]) == 700
     assert disk.walked == [_dir(5)]
@@ -112,22 +108,17 @@ async def test_a_declared_size_spares_the_disk_walk(disk):
     assert disk.walked == []
 
 
-# ── user_limit_refusal ──────────────────────────────────────────────
-
-
 async def test_under_both_bounds_is_allowed(caps):
     caps.update({i: _status(USER, 10, i) for i in range(2)})
     assert await tm.user_limit_refusal(USER) is None
 
 
 async def test_the_task_bound_admits_up_to_its_last_slot(caps):
-    # one short of the count, well under the size: the last slot is the user's
     caps.update({i: _status(USER, 10, i) for i in range(TASK_CAP - 1)})
     assert await tm.user_limit_refusal(USER) is None
 
 
 async def test_the_task_bound_stops_the_next_though_the_tasks_are_small(caps):
-    # five tiny tasks: nowhere near the size bound, and it does not matter
     caps.update({i: _status(USER, 10, i) for i in range(5)})
     refusal = await tm.user_limit_refusal(USER)
     assert refusal is not None
@@ -136,7 +127,6 @@ async def test_the_task_bound_stops_the_next_though_the_tasks_are_small(caps):
 
 
 async def test_the_size_bound_stops_a_user_the_count_would_have_admitted(caps):
-    # the count is short of its bound, but two tasks already fill the size
     caps.update({i: _status(USER, SIZE_CAP_BYTES, i) for i in range(TASK_CAP - 1)})
     refusal = await tm.user_limit_refusal(USER)
     assert refusal is not None
@@ -152,8 +142,6 @@ async def test_over_both_is_refused(caps):
 
 
 async def test_one_byte_under_the_size_bound_still_refuses_on_the_count(caps):
-    # exactly at the task bound, one byte under the size bound: the count alone
-    # is enough to turn the next task away
     caps.update({i: _status(USER, 341, i) for i in range(TASK_CAP)})
     refusal = await tm.user_limit_refusal(USER)
     assert refusal is not None
@@ -161,7 +149,6 @@ async def test_one_byte_under_the_size_bound_still_refuses_on_the_count(caps):
 
 
 async def test_only_the_asking_user_is_counted(caps):
-    # one small task for the user; someone else is over both
     caps.update({i: _status(OTHER, SIZE_CAP_BYTES, i) for i in range(4)})
     caps[9] = _status(USER, 10, 9)
     assert await tm.user_limit_refusal(USER) is None
@@ -169,7 +156,6 @@ async def test_only_the_asking_user_is_counted(caps):
 
 
 async def test_download_upload_and_queued_count_together(caps):
-    # one of each state reaches the cap of three; the kind is not consulted
     caps.update(
         {
             1: _status(USER, 1, 1, "download"),
@@ -192,8 +178,6 @@ async def test_zero_task_cap_disables_the_check(caps, monkeypatch):
 
 
 async def test_an_empty_size_cap_leaves_the_task_count_deciding(caps, monkeypatch):
-    # the size side off means the cap is the old count-only one, however small
-    # the tasks are
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", "")
     caps.update({i: _status(USER, 1, i) for i in range(TASK_CAP)})
     refusal = await tm.user_limit_refusal(USER)
@@ -202,8 +186,6 @@ async def test_an_empty_size_cap_leaves_the_task_count_deciding(caps, monkeypatc
 
 
 async def test_a_big_size_cap_does_not_lift_the_task_bound(caps, monkeypatch):
-    # writing 100GB keeps the size side quiet; the count still bounds, so two
-    # dozen 1GB tasks are refused on the count
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", "100GB")
     caps.update({i: _status(USER, 1073741824, i) for i in range(24)})
     refusal = await tm.user_limit_refusal(USER)
@@ -213,16 +195,12 @@ async def test_a_big_size_cap_does_not_lift_the_task_bound(caps, monkeypatch):
 
 
 async def test_an_empty_size_cap_is_never_measured(caps, disk, monkeypatch):
-    # nothing to weigh, so the disk stays unread -- the count is the only bound
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", "")
     caps.update({i: _status(USER, mid=i) for i in range(TASK_CAP)})
     refusal = await tm.user_limit_refusal(USER)
     assert refusal is not None
     assert "3 tasks at once" in refusal
     assert disk.walked == []
-
-
-# ── _size_cap_bytes ─────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -233,8 +211,8 @@ async def test_an_empty_size_cap_is_never_measured(caps, disk, monkeypatch):
         ("500MB", 524288000),
         ("100MB", 104857600),
         ("1k", 1024),
-        ("1073741824", 1073741824),  # a plain number is bytes
-        ("0", 0),  # ...and 0 is the setting's own off
+        ("1073741824", 1073741824),
+        ("0", 0),
         ("", 0),
     ],
 )
@@ -247,8 +225,6 @@ def test_a_size_cap_is_read_the_way_it_is_written(monkeypatch, written, expected
 def test_an_unreadable_size_cap_is_off_and_complains(
     monkeypatch, caplog, written
 ):
-    # every one of these would otherwise read as 0, i.e. as "no cap at all",
-    # without a word to whoever typo'd it
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", written)
     with caplog.at_level(logging.WARNING, logger="bot"):
         assert tm._size_cap_bytes() == 0
@@ -259,14 +235,10 @@ def test_an_unreadable_size_cap_is_off_and_complains(
 def test_a_size_cap_of_zero_is_off_without_a_complaint(
     monkeypatch, caplog, written
 ):
-    # 0 is how this file writes "no cap" everywhere else, so it is not a typo
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", written)
     with caplog.at_level(logging.WARNING, logger="bot"):
         assert tm._size_cap_bytes() == 0
     assert caplog.text == ""
-
-
-# ── before_start gating ─────────────────────────────────────────────
 
 
 class _Reached(Exception):
@@ -303,8 +275,6 @@ async def test_before_start_lets_an_under_limit_user_past(monkeypatch):
 
 
 async def test_recovery_skips_the_cap_even_when_over(monkeypatch):
-    # enforce_limits=False must not even consult the counter, so a user who is
-    # over the cap still gets resumed (reaching the first resolve step).
     monkeypatch.setattr(sr, "user_limit_refusal", _refusal)
     with pytest.raises(_Reached):
         await _Listener().before_start(enforce_limits=False)

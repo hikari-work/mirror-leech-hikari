@@ -23,9 +23,6 @@ from ..registry import register
 
 KPOP_HOST = "kpop.xxx"
 KPOP_DOMAINS = ("kpop.xxx",)
-# A playlist is a few hundred videos and the gateway has already walked every
-# page of it by the time it answers; this is a ceiling on what one link can add
-# to a task, and what it drops is logged rather than passed off as the listing.
 KPOP_PLAYLIST_MAX = 2000
 
 def is_kpop(url):

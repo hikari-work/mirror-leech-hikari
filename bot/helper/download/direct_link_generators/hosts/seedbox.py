@@ -33,9 +33,6 @@ from .._common import (
 )
 from ..registry import register
 
-# Files one listing may hand over. The page is a single directory, so this only
-# stops a link pointed at something enormous; what it drops is logged rather
-# than passed off as the whole folder.
 SEEDBOX_MAX_FILES = 2000
 
 _SIZE_UNITS = {
@@ -72,8 +69,6 @@ def is_seedbox_link(url) -> bool:
     try:
         host = (urlsplit(url).hostname or "").lower()
     except ValueError:
-        # urlsplit refuses malformed input, and this runs over every link the
-        # bot is handed -- a predicate is not the place to raise
         return False
     if not host:
         return False
@@ -117,8 +112,6 @@ def seedbox_parse_size(text) -> int:
         number = float(parts[0])
     except ValueError:
         return 0
-    # "MiB" and "MB" name the same bucket here: the difference is 5% on a size
-    # that is only ever shown as progress
     unit = parts[1].upper().replace("I", "")
     return int(number * _SIZE_UNITS.get(unit, 1))
 
@@ -156,7 +149,6 @@ def seedbox_parse_listing(html: str, base_url: str) -> tuple[list[dict], int]:
         if not href or not name or "?" in href:
             continue
         if href.rstrip("/") in (".", ".."):
-            # the link back up, not a subdirectory this listing dropped
             continue
         if href.endswith("/"):
             directories += 1
@@ -164,8 +156,6 @@ def seedbox_parse_listing(html: str, base_url: str) -> tuple[list[dict], int]:
         url = urljoin(base_url, href)
         if urlsplit(url).scheme not in ("http", "https"):
             continue
-        # a filename from a listing is a basename; anything else would become a
-        # path the downloader is asked to write through
         filename = ospath.basename(name)
         if not filename:
             continue
@@ -229,8 +219,6 @@ def _listing(url: str, html: str, auth: str | None) -> dict:
         files = files[:SEEDBOX_MAX_FILES]
 
     return {
-        # flat, and not the subdirectory the file sat in: a subdirectory here is
-        # exactly what this does not walk into
         "contents": [
             {"path": "", "filename": f["filename"], "url": f["url"]} for f in files
         ],

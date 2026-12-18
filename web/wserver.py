@@ -17,9 +17,6 @@ from web.nodes import extract_file_ids, make_tree
 getLogger("httpx").setLevel(WARNING)
 getLogger("aiohttp").setLevel(WARNING)
 
-# Built by the FastAPI ``lifespan`` handler below, before the app serves its
-# first request, and closed when it shuts down. Annotated non-optional so the
-# route handlers don't each have to ask about a window they never run in.
 aria2: Aria2HttpClient = None  # pyrefly: ignore[bad-assignment]
 qbittorrent: APIClient = None  # pyrefly: ignore[bad-assignment]
 

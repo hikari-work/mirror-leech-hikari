@@ -17,9 +17,6 @@ import bot.helper.task.batch_tracker as bt
 from bot.helper.telegram.bot_commands import BotCommands
 from bot.helper.util.exceptions import TgLinkException
 
-# ``bot.modules.__init__`` re-exports the *function* named ``leech``, which
-# shadows the submodule of the same name: ``import bot.modules.leech as le``
-# would bind that function. Same trap as ``tests/test_private_leech.py``.
 le = import_module("bot.modules.leech")
 
 RANGE = "https://t.me/c/1/5-6"
@@ -53,8 +50,6 @@ def wires(monkeypatch):
         dispatched.update(cmd=cmd, links=links, obj=obj, options=self.options)
 
     monkeypatch.setattr(le, "send_message", send_message)
-    # ``fail_task`` lives in batch_tracker and holds its own reference; an error
-    # that never reaches the user is exactly what this test file must notice.
     monkeypatch.setattr(bt, "send_message", send_message)
     monkeypatch.setattr(le.Leech, "dispatch_bulk", dispatch_bulk)
     return SimpleNamespace(sent=sent, dispatched=dispatched)

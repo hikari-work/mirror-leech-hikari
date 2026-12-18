@@ -57,7 +57,6 @@ class _Listener:
         self.completed = False
         self.error = ""
         self.client = _Client()
-        # what streaming reads and writes
         self.stream_upload = stream_upload
         self.stream_notices = []
         self.same_dir = {}
@@ -176,7 +175,6 @@ def _stub_modules():
             send_status_message=_send_status_message,
             message_media=_message_media,
         ),
-        # a flood wait is not slept through in a test: the retry is what matters
         "bot.helper.telegram.flood": _module(
             "bot.helper.telegram.flood", flood_seconds=lambda f: 0
         ),
@@ -188,8 +186,6 @@ def _stub_modules():
             "bot.helper.progress.telegram_status",
             TelegramStatus=lambda *args, **kwargs: object(),
         ),
-        # the stream component is loaded for real from disk, so the uploader it
-        # builds -- and only that -- is replaced
         "bot.helper.upload": _module("bot.helper.upload", package=True),
         "bot.helper.upload.telegram_uploader": _module(
             "bot.helper.upload.telegram_uploader",
@@ -227,8 +223,6 @@ def telegram_dl(monkeypatch, tmp_path):
 
     _load(monkeypatch, "stream_uploader", where="upload")
     module = _load(monkeypatch, "telegram_download")
-    # the real flood exceptions are pyrogram's; the retry is driven with one of
-    # these instead, which is the same shape and does not need a fake server
     monkeypatch.setattr(module, "FloodWait", _Flood)
     monkeypatch.setattr(module, "FloodPremiumWait", _Flood)
 
@@ -255,7 +249,6 @@ async def test_a_streamed_download_is_sent_as_it_lands(telegram_dl):
     assert uploader.sent == [f"{telegram_dl.path}/movie.mkv"]
     assert uploader.path == telegram_dl.path
     assert uploader.finalized == 1
-    # the uploader reports the task, so the queued pipeline is never entered
     assert listener.completed is False
     assert not listener.error
 

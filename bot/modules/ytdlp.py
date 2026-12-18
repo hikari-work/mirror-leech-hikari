@@ -265,7 +265,6 @@ async def _mdisk(link, name):
 class YtDlp(CommandTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # after super(), which defaults it to False
         self.is_ytdlp = True
 
     async def new_event(self):
@@ -292,20 +291,15 @@ class YtDlp(CommandTask):
 
         await self.get_tag(text)
 
-        # hand the next bulk item off before any validation below can bail out
         await self.run_multi(input_list, YtDlp)
 
         opt = opt or self.user_dict.get("YT_DLP_OPTIONS") or Config.YT_DLP_OPTIONS
 
         if not self.link and (reply_to := self.message.reply_to_message):
-            # A reply carrying no text -- a photo, a sticker, a poll -- leaves
-            # the link empty and falls into the usage message below. It used to
-            # reach ``.split`` on None instead.
             self.link = (reply_to.text or "").split("\n", 1)[0].strip()
 
         if not is_url(self.link):
             if not self._batch():
-                # inside a batch the usage text would repeat once per bad link
                 await send_message(
                     self.message, COMMAND_USAGE["yt"][0], COMMAND_USAGE["yt"][1]
                 )
@@ -315,9 +309,6 @@ class YtDlp(CommandTask):
         if not await self._resolve_special_links(opt):
             return
 
-        # Last chance to change the options, and the last moment it is free to
-        # take: the link is already known to be usable, and nothing has been
-        # downloaded yet. Everything below reads the args as they come back.
         if not await ask_options(self, args, "ytdl"):
             return
 
@@ -341,8 +332,6 @@ class YtDlp(CommandTask):
                 options[key] = value
         options["playlist_items"] = "0"
         try:
-            # same gate as the scrapers: this is a network probe that runs
-            # before the download queue, so a bulk must not fire all of them
             async with resolve_gate():
                 result = await sync_to_async(extract_info, self.link, options)
         except Exception as e:
@@ -360,15 +349,11 @@ class YtDlp(CommandTask):
 
         LOGGER.info(f"Downloading with YT-DLP: {self.link}")
         playlist = "entries" in result
-        # After the quality question, which can hold the task for two minutes,
-        # and before the download itself: this is the first moment the task has
-        # a shape a restart could rebuild.
         if not await self.record_active_task(args, "ytdl", "ytdlp", "", path):
             return
         ydl = YoutubeDLHelper(self)
         await ydl.add_download(path, qual, playlist, opt)
 
-    # ── special link resolvers ──────────────────────────────────────
 
     async def _resolve_special_links(self, opt):
         """Handle mdisk / vidoy links.  Returns *False* on failure."""

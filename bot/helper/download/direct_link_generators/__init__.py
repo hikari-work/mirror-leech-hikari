@@ -7,7 +7,6 @@ bind themselves to domains via ``@register`` in ``registry.py``.
 
 from urllib.parse import urlparse
 
-# Importing the host package runs every @register decorator.
 from . import hosts  # noqa: F401
 from ._common import (
     DirectDownloadLinkException,
@@ -36,9 +35,6 @@ from .hosts.imgbb import (
     is_imgbb_link,
 )
 from .hosts.kpop import is_kpop, kpop, kpop_resolve_download
-
-# Re-exported for call sites that import them directly (ytdlp.py) and for
-# tests that reach for the handlers by name.
 from .hosts.mega import MEGA_DOMAINS, is_mega_link, mega
 from .hosts.seedbox import (
     SEEDBOX_MAX_FILES,
@@ -89,9 +85,6 @@ from .hosts.vidoy import (
 )
 from .registry import register, registered_entries, resolve
 
-# How a lazily-resolved host turns one entry's page URL into the signed CDN
-# link to fetch. The handler names its host in ``lazy=`` on the result dict and
-# ``DirectListener`` looks the resolver up here, so a new host is one entry.
 LAZY_RESOLVERS = {
     "shyav": shyav_resolve_download,
     "kpop": kpop_resolve_download,
@@ -107,8 +100,6 @@ def direct_link_generator(link):
     if handler := resolve(domain, link):
         return handler(link)
 
-    # No handler for this host: the gateway alone decides whether the link is a
-    # shortlink it can resolve, and answers None for anything else.
     if (resolved := bypass_shortener(link)) is None:
         raise DirectDownloadLinkException(f"No Direct link function found for {link}")
 

@@ -213,9 +213,6 @@ async def resolve_direct_link(listener, headers: list[str]) -> list[str] | None:
             ):
                 return headers
             result = await sync_to_async(direct_link_generator, listener.link)
-        # unpacking stays inside the try: a generator returning an unexpected
-        # shape has to fail this task, not escape into the bulk dispatcher where
-        # nothing records it and the batch waits for it forever
         if isinstance(result, tuple):
             listener.link, headers = result
         elif isinstance(result, str):
@@ -261,7 +258,6 @@ async def resolve_pornhub(listener) -> bool:
             else:
                 resolved = await sync_to_async(resolve_listing, url_type, identifier)
     except DirectDownloadLinkException as exc:
-        # every PornHub failure ends the task, and the user is always told which
         await _fail(listener, exc, notify=True)
         return False
     except Exception as exc:

@@ -55,8 +55,6 @@ class _Listener:
         self.started = False
         self.completed = False
         self.error = ""
-        # what streaming reads and writes: the flag, the notes it collects for
-        # the task's message, and the same-dir group it may have to leave
         self.stream_upload = stream_upload
         self.stream_notices = []
         self.same_dir = {}
@@ -125,7 +123,6 @@ class _FakeYoutubeDL:
         return False
 
     def download(self, urls):
-        # yt-dlp decides the container; the template is what carries the stem
         dest = self.opts["outtmpl"].replace("%(ext)s", "mp4").replace("%%", "%")
         _FakeYoutubeDL.calls.append(
             {
@@ -157,9 +154,6 @@ class _FakeYoutubeDL:
 
 
 async def _sync_to_async(func, *args, **kwargs):
-    # inline rather than threaded: the fake yt-dlp does not block, and a
-    # SystemExit from the progress hook has to reach the caller the way a
-    # thread's would
     return func(*args, **kwargs)
 
 
@@ -232,8 +226,6 @@ def _stub_modules(resolved):
             "bot.helper.download.direct_link_generators",
             vidara_resolve=_vidara_resolve,
         ),
-        # the stream component is loaded for real from disk, so the uploader it
-        # builds -- and only that -- is replaced
         "bot.helper.upload": _module("bot.helper.upload", package=True),
         "bot.helper.upload.telegram_uploader": _module(
             "bot.helper.upload.telegram_uploader",
@@ -276,8 +268,6 @@ def vidara_dl(monkeypatch, tmp_path):
     for name, mod in _stub_modules(resolved).items():
         monkeypatch.setitem(sys.modules, name, mod)
 
-    # the queue slot, the counters and the cancel path come from the shared base,
-    # and the file paths a stream hands over come from the hook
     _load(monkeypatch, "multi_video_download")
     _load(monkeypatch, "yt_dlp_hooks")
     _load(monkeypatch, "stream_uploader", where="upload")
@@ -318,9 +308,6 @@ def _folder(*entries, title="ZILVIAZU"):
 
 async def _run(harness, listener):
     await harness.module.add_vidara_download(listener, harness.path)
-
-
-# ── the happy path ───────────────────────────────────────────────────
 
 
 async def test_a_folder_lands_in_one_directory_named_after_it(vidara_dl):
@@ -401,8 +388,6 @@ async def test_each_video_is_resolved_when_its_turn_comes(vidara_dl):
         order.append(("resolve", url))
         return _stream(url.rsplit("/", 1)[-1])
 
-    # the downloader imports vidara_resolve lazily, so patching the stub module
-    # after load is what it will pick up
     sys.modules[
         "bot.helper.download.direct_link_generators"
     ].vidara_resolve = _resolve
@@ -416,9 +401,6 @@ async def test_each_video_is_resolved_when_its_turn_comes(vidara_dl):
         "resolve",
         "download",
     ]
-
-
-# ── failure modes ────────────────────────────────────────────────────
 
 
 async def test_one_dead_video_does_not_cost_the_others(vidara_dl):
@@ -491,7 +473,6 @@ async def test_a_cancel_mid_mux_stops_the_folder(vidara_dl):
 
     await _run(vidara_dl, listener)
 
-    # the progress hook raises out of the first video; nothing after it runs
     assert len(_FakeYoutubeDL.calls) == 1
     assert listener.completed is False
     assert not listener.error
@@ -506,9 +487,6 @@ async def test_a_cancel_before_the_first_video_downloads_nothing(vidara_dl):
 
     assert _FakeYoutubeDL.calls == []
     assert listener.completed is False
-
-
-# ── streaming (-su) ──────────────────────────────────────────────────
 
 
 async def test_a_streamed_folder_sends_each_video_as_it_is_muxed(vidara_dl):
@@ -537,7 +515,6 @@ async def test_a_streamed_folder_sends_each_video_as_it_is_muxed(vidara_dl):
     assert uploader.sent == [f"{folder}/clip 1.mkv", f"{folder}/clip 2.mkv"]
     assert uploader.path == folder
     assert uploader.finalized == 1
-    # the queued pipeline is never entered: that is the switch -su replaces
     assert listener.completed is False
     assert not listener.error
 

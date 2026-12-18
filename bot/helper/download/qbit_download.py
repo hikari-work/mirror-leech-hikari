@@ -83,11 +83,6 @@ async def _wait_for_metadata(listener, meta):
         except Exception:
             await delete_message(meta)
             return None
-        # Without this the loop calls the API again the moment the previous call
-        # returns, for as long as the metadata takes -- and qBittorrent serves
-        # its WebUI from one thread, so that is the whole API held under a
-        # stream of requests. The second is the same gap the "added to queue"
-        # wait above leaves, and it is invisible next to fetching metadata.
         await sleep(1)
 
 
@@ -107,9 +102,6 @@ async def add_qb_torrent(listener, path, ratio, seed_time):
         if ratio:
             form = form.ratio_limit(ratio)
         if seed_time:
-            # Minutes, which is what ``-d ratio:time`` documents and what qbit
-            # means by ``seedingTimeLimit``. Naming the unit is the whole of the
-            # change: ``Minutes`` is a NewType over int, so nothing converts.
             form = form.seeding_time_limit(Minutes(int(seed_time)))
         try:
             await TorrentManager.qbittorrent.torrents.add(form.build())

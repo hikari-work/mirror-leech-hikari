@@ -14,9 +14,6 @@ from pathlib import Path
 
 import pytest
 
-# `literals` imports nothing from the bot package, so load it straight from its
-# path: going through `bot.modules.settings` would drag in every handler module
-# and need a live Telegram/DB environment to import at all.
 _PATH = (
     Path(__file__).resolve().parents[1] / "bot/modules/settings/literals.py"
 )
@@ -28,8 +25,6 @@ _spec.loader.exec_module(literals)
 parse_dict = literals.parse_dict
 parse_literal = literals.parse_literal
 
-# The YT_DLP_OPTIONS example from help_messages.py, verbatim. If this stops
-# parsing, the bot's own documentation has become a lie.
 DOCUMENTED_YT_DLP = (
     '{"format": "bv*+mergeall[vcodec=none]", "nocheckcertificate": True, '
     '"playliststart": 10, "fragment_retries": float("inf"), "matchtitle": "S13", '
@@ -162,7 +157,6 @@ def test_bare_name_error_names_the_name_and_hides_the_ast():
 
 @pytest.mark.parametrize("text", ['{"a": 1', "", "   ", "}{", "1 +", "a b c"])
 def test_syntax_errors_become_value_errors(text):
-    # One exception type, because the callers report `str(e)` back to the user.
     with pytest.raises(ValueError):
         parse_literal(text)
 

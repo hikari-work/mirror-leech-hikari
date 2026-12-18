@@ -203,5 +203,4 @@ async def test_an_unknown_gid_asks_only_what_has_to_be_asked(tasks):
 
     assert await su.get_task_by_gid("nope") is None
     assert (first.updates, second.updates) == (1, 1)
-    # its gid is settled, so there is nothing a refresh could tell us
     assert settled.updates == 0

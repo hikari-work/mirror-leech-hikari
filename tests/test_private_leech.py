@@ -23,9 +23,6 @@ from bot.helper.telegram.bot_commands import BotCommands
 from bot.helper.telegram.message_utils import get_tg_link_message
 from bot.modules.leech import Leech
 
-# Not ``import bot.modules.private_leech as pl``: the package ``__init__``
-# re-exports the *function* of the same name, which shadows the submodule
-# attribute, and the module object is what the patching below needs.
 pl = import_module("bot.modules.private_leech")
 
 MEDIA_ATTRS = (
@@ -40,9 +37,6 @@ MEDIA_ATTRS = (
 )
 
 
-# ── fakes ───────────────────────────────────────────────────────────
-
-
 class _Message:
     """A telegram message, carrying media only if it was given one."""
 
@@ -54,7 +48,6 @@ class _Message:
     def __init__(self, message_id, media=None):
         self.id = message_id
         if media is not None:
-            # documents are what real chat dumps are mostly made of
             self.document = media
 
 
@@ -97,8 +90,6 @@ class _Client:
         self.calls.append((limit, max_id))
 
         async def gen():
-            # newest first, the way telegram answers; max_id is inclusive and
-            # asks for the messages at or below the id given
             yielded = 0
             for message in self.messages:
                 if max_id and message.id > max_id:
@@ -156,9 +147,6 @@ def _history(*ids_last_to_first):
     return [_Message(message_id, media=object()) for message_id in ids_last_to_first]
 
 
-# ── parsing ─────────────────────────────────────────────────────────
-
-
 def test_spec_is_chat_count_and_options():
     assert pl.parse_spec(["@somebot", "10", "-c", "preset"]) == (
         "@somebot",
@@ -193,22 +181,13 @@ def test_a_count_that_is_not_a_number_is_refused():
         pl.parse_spec(["@somebot", "-c"])
 
 
-# ── link form ───────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "chat_id,bot_readable,username,expected",
     [
-        # a chat the bot can read and name: the bot reads it, no session needed
         (-1001234567890, True, "somechannel", "https://t.me/somechannel/5"),
-        # a channel the bot can read but that has no username
         (-1001234567890, True, None, "https://t.me/c/1234567890/5"),
-        # a DM, and anything only the user's session can open
         (123456, False, None, "tg://openmessage?user_id=123456&message_id=5"),
-        # a plain group: an id of its own, no -100 to strip
         (-987654, False, None, "tg://openmessage?user_id=-987654&message_id=5"),
-        # a username is no help when the bot is not the reader: the user session
-        # is what opens a tg:// link, and that is the form it can read
         (
             -1001234567890,
             False,
@@ -249,9 +228,6 @@ async def test_a_channel_link_round_trips_through_the_parser(monkeypatch):
     assert link == "https://t.me/c/1234567890/5"
     assert asked["chat_id"] == -1001234567890
     assert session == "bot"
-
-
-# ── dispatch ────────────────────────────────────────────────────────
 
 
 async def test_only_the_messages_with_media_become_tasks(wires):
@@ -323,7 +299,6 @@ async def test_the_count_is_how_many_messages_are_scanned(wires):
 
     await _run("/pleech @someone 3")
 
-    # limit is how far back the scan went, and it reached the history reader
     assert len(wires.dispatched["links"]) == 3
 
 
@@ -355,9 +330,6 @@ async def test_a_short_page_ends_the_scan_early(wires):
     await _run("/pleech @someone 250")
 
     assert len(bot.calls) == 1, "the history ran out, so there is no next page"
-
-
-# ── which client reads ──────────────────────────────────────────────
 
 
 async def test_the_user_session_is_used_when_the_bot_cannot_read(wires):
@@ -428,9 +400,6 @@ async def test_me_without_a_session_says_to_log_in(wires):
     assert "login" in wires.sent[-1]
 
 
-# ── nothing to do ───────────────────────────────────────────────────
-
-
 async def test_a_history_with_no_media_is_reported(wires):
     bot = _Client(
         chat=SimpleNamespace(id=123456, username=None),
@@ -452,9 +421,6 @@ async def test_an_empty_history_is_reported(wires):
 
     assert wires.dispatched == {}
     assert "No media" in wires.sent[-1]
-
-
-# ── bad commands ────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(

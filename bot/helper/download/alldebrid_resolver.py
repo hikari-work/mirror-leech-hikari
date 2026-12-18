@@ -46,10 +46,9 @@ _USER_AGENT = (
 
 _MAGNET_POLL_INTERVAL_S = base.POLL_INTERVAL_S
 _MAGNET_NO_SEED_TIMEOUT_S = base.NO_SEED_TIMEOUT_S
-_MAGNET_MAX_DURATION_S = base.MAX_DURATION_S  # 2h
+_MAGNET_MAX_DURATION_S = base.MAX_DURATION_S
 _MAGNET_UNLOCK_CONCURRENCY = base.UNLOCK_CONCURRENCY
 
-# AllDebrid magnet ``statusCode`` values.
 _MAGNET_STATUS_READY = 4
 _MAGNET_STATUS_LABELS = {
     0: "In queue",
@@ -71,7 +70,6 @@ _MAGNET_STATUS_LABELS = {
 }
 _MAGNET_ERROR_CODES = {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
 
-# Map a subset of AllDebrid error codes to user-friendly messages.
 _FRIENDLY_ERRORS = {
     "AUTH_BAD_APIKEY": "ALLDEBRID_API_KEY is invalid",
     "AUTH_BLOCKED": "AllDebrid account is blocked",
@@ -152,9 +150,6 @@ def _basename_from_url(link: str) -> str:
     return name or "file"
 
 
-# ── filehost link unlock ──────────────────────────────────────────────
-
-
 async def alldebrid_resolve(link: str) -> str | dict[str, Any]:
     """Resolve a filehost link via AllDebrid.
 
@@ -182,8 +177,6 @@ async def alldebrid_resolve(link: str) -> str | dict[str, Any]:
         return direct
 
     if isinstance(streams, list) and streams:
-        # Some hosts (notably mega folders) return a list of children
-        # rather than a single ``link``. Fall back to ``infos`` to enumerate.
         contents: list[dict[str, Any]] = []
         for entry in streams:
             if stream_url := entry.get("link") or entry.get("url"):
@@ -248,9 +241,6 @@ async def alldebrid_check_supported(link: str) -> bool:
             if domain == host_domain or domain.endswith(f".{host_domain}"):
                 return True
     return False
-
-
-# ── magnet / torrent helpers ──────────────────────────────────────────
 
 
 def _extract_infohash(magnet: str) -> str:
@@ -610,7 +600,6 @@ async def _resolve_uploaded(
         }
 
     except Exception:
-        # Best-effort cleanup; do NOT shadow the original exception.
         try:
             await delete_magnet(magnet_id)
         except Exception:

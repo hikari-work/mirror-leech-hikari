@@ -41,10 +41,6 @@ from ..net.pikpak_client import (
 from ..util.resolve_gate import resolve_gate
 from .multi_video_download import MultiVideoDownloadHelper
 
-# One lock for every PikPak download in this process. The gateway purges its one
-# account's temp folder on each call, so a second call anywhere invalidates the
-# first result; a per-share lock would not. See the client module docstring for
-# the cross-process gap the gateway itself would have to close.
 PIKPAK_DOWNLOAD_LOCK = Lock()
 
 _STALE_ATTEMPTS = 2
@@ -308,9 +304,6 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
                 f"Download from PikPak: {self._listener.name} "
                 f"({len(files)} file{'s' if len(files) != 1 else ''})"
             )
-            # A single file goes straight into the task directory and takes the
-            # gateway's name; several go into one folder, since a bulk merges
-            # task directories and loose files would lose their share.
             base = (
                 path
                 if self._single_file
@@ -319,7 +312,6 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
             await makedirs(base, exist_ok=True)
             stream = None
             if self._listener.stream_upload:
-                # Imported here: this is the upload side of this package.
                 from ..upload.stream_uploader import StreamUploader
 
                 stream = StreamUploader(self._listener, base)
@@ -390,4 +382,3 @@ async def add_pikpak_download(listener, path: str) -> None:
     except Exception as exc:
         LOGGER.exception("PikPak: task failed unexpectedly")
         await listener.on_download_error(f"PikPak: {exc}")
-

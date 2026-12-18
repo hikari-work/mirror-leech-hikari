@@ -55,16 +55,11 @@ from ...core.telegram_manager import TgClient
 from .blob_crypto import KEY_VAR, blob_box
 from .copy_records import MAX_TASK_RECORDS
 
-# Keys whose value is a file on disk rather than a scalar. They live in the
-# blobs table under users/<uid>/<key>, so the users row only ever holds scalars.
 USER_DOC_KEYS = ("THUMBNAIL",)
 
-# Table name used by ``trunc_table`` -> the table that actually holds it.
 _TRUNC_TABLES = {"rss": "rss", "tasks": "incomplete_tasks"}
 
 
-# Idempotent DDL: applied on every connect, so a fresh database comes up ready
-# and a reconnect after a restart changes nothing.
 _SCHEMA = (
     """
     CREATE TABLE IF NOT EXISTS settings_config (
@@ -90,19 +85,12 @@ _SCHEMA = (
         data   jsonb NOT NULL
     )
     """,
-    # Shared across bots, like the Mongo users collection it replaces.
     """
     CREATE TABLE IF NOT EXISTS users (
         user_id bigint PRIMARY KEY,
         data    jsonb NOT NULL
     )
     """,
-    # Copy presets are global per user too: they used to live in the users
-    # document, and adding a bot_id would change multi-bot behaviour. A preset
-    # is one row here and its destinations child rows; a preset delete cascades
-    # them away. Destinations stay the tokens the user typed (``pm``,
-    # ``@username``, a chat id, ``chat|thread``) -- resolving one needs the
-    # reader's own id, so they are never split into chat/thread columns.
     """
     CREATE TABLE IF NOT EXISTS copy_presets (
         user_id bigint NOT NULL,
@@ -138,12 +126,6 @@ _SCHEMA = (
         PRIMARY KEY (bot_id, link)
     )
     """,
-    # What a restart needs to pick a task back up. ``incomplete_tasks`` above
-    # only remembers a raw link, which is enough to tell a user to send it
-    # again and nothing more; this row carries the *parsed* command instead, so
-    # the task can be rebuilt and handed to the download engine that is still
-    # running. ``data`` holds the argument document, the command text and the
-    # engine handle -- its shape is versioned by the ``schema`` key inside it.
     """
     CREATE TABLE IF NOT EXISTS active_tasks (
         bot_id     text   NOT NULL,
@@ -157,15 +139,6 @@ _SCHEMA = (
         PRIMARY KEY (bot_id, mid)
     )
     """,
-    # One file this task has already sent. Written per file rather than once at
-    # the end, because the restart that matters happens in the middle: a task
-    # that goes down with half its files delivered has to come back and deliver
-    # the other half, not all of them again. Telegram keeps no record of what it
-    # received, so this row is the only thing that knows.
-    #
-    # ``link``/``label`` are the entry the completion message lists and ``unit``
-    # is what /copy replays; both are rewritten when an album absorbs the
-    # messages they name -- see ``rewrite_uploaded_album``.
     """
     CREATE TABLE IF NOT EXISTS uploaded_files (
         bot_id  text    NOT NULL,
@@ -180,9 +153,6 @@ _SCHEMA = (
         PRIMARY KEY (bot_id, mid, relpath)
     )
     """,
-    # One finished task is one row here; its units and their media are child
-    # rows (below) that a task delete cascades away. ``cid``/``mid`` are the
-    # coordinates of the task's result message, unique per chat.
     """
     CREATE TABLE IF NOT EXISTS copy_tasks (
         bot_id  text   NOT NULL,
@@ -223,15 +193,10 @@ _SCHEMA = (
             ON DELETE CASCADE
     )
     """,
-    # ``find_copy_records`` looks a task up by ``(bot_id, mid)``, and ``mid`` is
-    # the *third* column of the primary key -- so the key cannot serve it and
-    # every ``/copy`` read scans the table. This index is what that lookup
-    # needs; the primary key still serves everything that has ``cid``.
     """
     CREATE INDEX IF NOT EXISTS copy_tasks_bot_mid_idx
         ON copy_tasks (bot_id, mid)
     """,
-    # A name holds the newest revision only; save_blob upserts in place.
     """
     CREATE TABLE IF NOT EXISTS blobs (
         name       text      PRIMARY KEY,
@@ -302,9 +267,6 @@ def _values_clause(rows: int, columns: int) -> str:
     return ", ".join([f"({', '.join(['%s'] * columns)})"] * rows)
 
 
-# How many connections the pool keeps, and how long it waits for one. The bot
-# ran on a single connection before this, so one idle connection is the floor
-# and the ceiling only has to cover a bulk of tasks finishing at once.
 _MIN_POOL_SIZE = 1
 _MAX_POOL_SIZE = 8
 """More than one, and not for throughput: ``_txn`` holds a connection for the
@@ -330,12 +292,6 @@ module's own callers do not have to thread a connection through either.
 
 class DbManager:
     def __init__(self):
-        # ``_return`` guards the whole class: every method opens with
-        # ``if self._return: ...`` and it is only False between a successful
-        # ``connect()`` and the next ``disconnect()``/failure. The dereferences
-        # below therefore never see the None ``_pool`` starts as. Note it is
-        # *not* interchangeable with ``self._pool is None``: ``disconnect()``
-        # sets ``_return`` True before ``_pool`` is cleared.
         self._return = True
         self._pool: AsyncConnectionPool | None = None
 
@@ -354,11 +310,6 @@ class DbManager:
             return
         try:
             await self._close_pool()
-            # The pool gives each checkout its own connection, so two tasks
-            # saving at once no longer land in one transaction -- see ``_txn``.
-            # ``open=False`` because opening in the constructor schedules it on
-            # whatever loop is running; this way it is opened here, and a failure
-            # to reach the database is caught below like any other.
             pool = AsyncConnectionPool(
                 self._conninfo(),
                 min_size=_MIN_POOL_SIZE,
@@ -368,7 +319,6 @@ class DbManager:
             )
             try:
                 await pool.open(wait=True, timeout=_POOL_OPEN_TIMEOUT)
-                # Once, against one connection, rather than on every checkout.
                 async with pool.connection() as conn:
                     for statement in _SCHEMA:
                         await conn.execute(cast(Any, statement))
@@ -395,10 +345,6 @@ class DbManager:
         except Exception:
             pass
 
-    # ----------------------------------------------------- SQL executors
-    # The three methods every query goes through, so a test can replace them
-    # with a fake that records the SQL and answers with fixture rows -- the
-    # hermetic seam of the whole module.
 
     @asynccontextmanager
     async def _connection(self) -> AsyncIterator[AsyncConnection]:
@@ -415,24 +361,17 @@ class DbManager:
             return
         pool = self._pool
         if pool is None:
-            # Only reachable through a bug: every public method guards on
-            # ``_return``, which is False only while ``_pool`` is set.
             raise RuntimeError("DbManager is not connected")
         async with pool.connection() as checked_out:
             yield checked_out
 
     async def _execute(self, sql: str, params: Sequence[Any] = ()) -> None:
-        # The statement is always one of this module's own SQL strings -- the
-        # literals above, or one of those with a generated VALUES clause -- so
-        # the cast is only for psycopg's LiteralString-typed ``execute``.
         async with self._connection() as conn:
             await conn.execute(cast(Any, sql), params)
 
     async def _fetchone(self, sql: str, params: Sequence[Any] = ()) -> dict | None:
         async with self._connection() as conn:
             cursor = await conn.execute(cast(Any, sql), params)
-            # ``row_factory`` is ``dict_row``, so a row is a dict -- the cast
-            # keeps psycopg's generic Row type from leaking into the module's API.
             return cast("dict | None", await cursor.fetchone())
 
     async def _fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[dict]:
@@ -472,7 +411,6 @@ class DbManager:
             finally:
                 _txn_conn.reset(token)
 
-    # ---------------------------------------------------------------- blobs
 
     @staticmethod
     def _blob_name(path, bot_id=None):
@@ -509,9 +447,6 @@ class DbManager:
         if self._return:
             return []
         root = self._blob_name(prefix, bot_id)
-        # A prefix test with substr, not LIKE: no wildcard to escape, and dots
-        # and slashes in a path need no care -- the same reason the Mongo code
-        # used a range scan rather than a regex.
         rows = await self._fetchall(
             "SELECT name FROM blobs WHERE substr(name, 1, length(%s)) = %s",
             (root, root),
@@ -537,7 +472,6 @@ class DbManager:
         else:
             await self.delete_blob(path)
 
-    # ------------------------------------------------------------ settings
 
     async def read_config(self, bot_id=None) -> dict[str, Any] | None:
         if self._return:
@@ -681,8 +615,6 @@ class DbManager:
             (bot_id or TgClient.ID, _jsonb(aria2_options)),
         )
 
-    # --------------------------------------------------------------- users
-    # The users table is global (no bot_id), exactly like the Mongo collection.
 
     async def update_user_data(self, user_id):
         """Write one user's whole in-memory settings back, presets included.
@@ -695,11 +627,8 @@ class DbManager:
         if self._return:
             return
         data = user_data.get(user_id, {}).copy()
-        # Files live in the blobs table, so the record is plain scalars and can
-        # be replaced wholesale.
         for key in USER_DOC_KEYS:
             data.pop(key, None)
-        # "Remove" leaves a "" behind in the mapping; only a dict is a real set.
         presets = data.pop("COPY_PRESETS", None)
         async with self._txn():
             await self.save_user_row(user_id, data)
@@ -799,7 +728,6 @@ class DbManager:
         else:
             await self.delete_blob(f"users/{user_id}/{key}")
 
-    # ---------------------------------------------------------------- rss
 
     async def read_rss_rows(self, bot_id=None) -> list[tuple[int, dict[str, Any]]]:
         """Every stored feed set of one bot as ``(user_id, feeds)``."""
@@ -856,7 +784,6 @@ class DbManager:
             (bot_id or TgClient.ID, user_id),
         )
 
-    # --------------------------------------------------------------- tasks
 
     async def add_incomplete_task(self, cid, link, tag):
         if self._return:
@@ -912,7 +839,6 @@ class DbManager:
             return
         await self._execute(f"DELETE FROM {table} WHERE bot_id = %s", (TgClient.ID,))
 
-    # ---------------------------------------------------- restart recovery
 
     async def add_active_task(self, mid, cid, cmd_msg_id, user_id, tag, data):
         """Record a task the recovery pass can rebuild. One row per task.
@@ -1092,7 +1018,6 @@ class DbManager:
             (TgClient.ID, mid),
         )
 
-    # -------------------------------------------------------- copy records
 
     async def save_copy_record(
         self, cid: int, mid: int, user_id: int, name: str, units: list
@@ -1112,9 +1037,6 @@ class DbManager:
                 """,
                 (TgClient.ID, cid, mid, user_id, name, int(time())),
             )
-            # Children are deleted and reinserted so a re-save of the same task
-            # can never leave a unit the new record no longer has. Deleting the
-            # units cascades to their media rows.
             await self._execute(
                 """
                 DELETE FROM copy_units
@@ -1122,11 +1044,6 @@ class DbManager:
                 """,
                 (TgClient.ID, cid, mid),
             )
-            # One statement per table, each carrying every row, rather than one
-            # statement per row: a ten-file album used to cost twenty-one round
-            # trips inside this transaction.
-            #
-            # chat/msg are absent on a sparse unit, so both stay nullable.
             unit_rows = [
                 (
                     TgClient.ID,
@@ -1215,7 +1132,7 @@ class DbManager:
                 cur_seq = None
             doc = docs[-1]
             if row["seq"] is None:
-                continue  # a parent row whose unit rows are gone -> units: []
+                continue
             if row["seq"] != cur_seq:
                 doc["units"].append(_rebuild_unit(row))
                 cur_seq = row["seq"]

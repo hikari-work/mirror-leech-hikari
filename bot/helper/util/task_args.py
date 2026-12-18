@@ -13,14 +13,8 @@ from typing import Any
 
 from .bot_utils import arg_parser
 
-# What ``arg_parser`` leaves in its value bag. ``Any`` rather than a union
-# because the type of each entry is decided by the flag it is keyed under -- the
-# defaults tables below carry the shapes, and the readers know which one they
-# asked for -- and because the bag is also read back through ``setattr`` with a
-# flag name that is not a literal.
 RawArgs = dict[str, Any]
 
-# ── shared arg-default dicts ────────────────────────────────────────
 
 COMMON_ARG_DEFAULTS: RawArgs = {
     "-doc": False,
@@ -75,7 +69,6 @@ YTDLP_ARG_DEFAULTS: RawArgs = {
     "-opt": {},
 }
 
-# Raw flag -> attribute, for everything both commands parse the same way.
 COMMON_ARG_FIELDS: dict[str, str] = {
     "-doc": "as_doc",
     "-med": "as_med",
@@ -102,9 +95,6 @@ COMMON_ARG_FIELDS: dict[str, str] = {
 }
 
 
-# ── dataclasses ─────────────────────────────────────────────────────
-
-
 @dataclass
 class CommonArgs:
     """What a ``/leech`` and a ``/ytdl`` command have in common.
@@ -113,14 +103,10 @@ class CommonArgs:
     debrid flags are leech's alone and only ``-opt`` is yt-dlp's.
     """
 
-    # bool flags
     as_doc: bool = False
     as_med: bool = False
     select: bool = False
     is_bulk: bool = False
-    # Value-carrying: bare ``-z`` parses to True, ``-z secret`` to the string.
-    # ``TaskConfigHost`` spells the same three as unions, and the pipeline guards
-    # each one with ``isinstance(..., str)`` before using it as a value.
     compress: str | bool = False
     sample_video: str | bool = False
     screen_shots: str | bool = False
@@ -130,19 +116,12 @@ class CommonArgs:
     hybrid_leech: bool = False
     bot_trans: bool = False
     user_trans: bool = False
-    # Where this one task uploads to, overriding UPLOAD_DESTINATION. A flag
-    # forces an answer rather than naming one, so "no flag at all" stays
-    # distinguishable from "flagged back to the default".
     is_s3: bool = False
     is_tg: bool = False
 
-    # int
     multi: int = 0
-    # The text the user typed after ``-sp`` ("2g"), until the settings resolver
-    # reduces it to a byte count.
     split_size: int | str = 0
 
-    # str
     link: str = ""
     name: str = ""
     folder_name: str = ""
@@ -153,10 +132,8 @@ class CommonArgs:
     name_sub: str = ""
     thumbnail_layout: str = ""
 
-    # set
     ffmpeg_cmds: set = field(default_factory=set)
 
-    # bulk detail (parsed from ``-b start:end``)
     bulk_start: int | str = 0
     bulk_end: int | str = 0
 
@@ -165,23 +142,18 @@ class CommonArgs:
 class LeechArgs(CommonArgs):
     """Parsed arguments for a ``/leech`` or ``/qbleech`` command."""
 
-    # bool flags
     seed: bool = False
     join: bool = False
-    # Value-carrying, like ``compress``: ``-e`` alone, or ``-e password``.
     extract: str | bool = False
     is_alldebrid: bool = False
     is_torbox: bool = False
     stream_upload: bool = False
 
-    # str – auth
     ussr: str = ""
     pssw: str = ""
 
-    # list
     headers: list[str] = field(default_factory=list)
 
-    # seed detail (parsed from ``-d ratio:seed_time``)
     ratio: str | None = None
     seed_time: str | None = None
 
@@ -190,11 +162,7 @@ class LeechArgs(CommonArgs):
 class YtdlpArgs(CommonArgs):
     """Parsed arguments for a ``/ytdl`` command."""
 
-    # dict – yt-dlp options
     opt: dict = field(default_factory=dict)
-
-
-# ── parsing functions ───────────────────────────────────────────────
 
 
 def parse_leech_args(input_list: list[str]) -> LeechArgs:
@@ -210,7 +178,6 @@ def parse_leech_args(input_list: list[str]) -> LeechArgs:
     la = LeechArgs()
     _apply_common(la, raw)
 
-    # leech-only flags
     la.join = raw["-j"]
     la.extract = raw["-e"]
     la.is_alldebrid = raw["-ad"]
@@ -219,12 +186,10 @@ def parse_leech_args(input_list: list[str]) -> LeechArgs:
     la.ussr = raw["-au"]
     la.pssw = raw["-ap"]
 
-    # headers
     h = raw["-h"]
     if h:
         la.headers = h.split("|") if isinstance(h, str) else list(h)
 
-    # -d (seed ratio:time)
     seed_raw = raw["-d"]
     if not isinstance(seed_raw, bool):
         dargs = seed_raw.split(":")
@@ -245,13 +210,10 @@ def parse_ytdlp_args(input_list: list[str]) -> YtdlpArgs:
     ya = YtdlpArgs()
     _apply_common(ya, raw)
 
-    # -opt (yt-dlp options) – raw dict or string
     ya.opt = raw["-opt"] if isinstance(raw["-opt"], dict) else {}
 
     return ya
 
-
-# ── persistence ─────────────────────────────────────────────────────
 
 _ARGS_TYPES: dict[str, type[CommonArgs]] = {
     "LeechArgs": LeechArgs,
@@ -313,9 +275,6 @@ def load_args(data: dict[str, Any]) -> CommonArgs:
     return cls(**{key: value for key, value in decoded.items() if key in known})
 
 
-# ── internal helpers ────────────────────────────────────────────────
-
-
 def _encode(value: Any) -> Any:
     """Tag the two container types JSON cannot carry, and recurse the rest."""
     if isinstance(value, set):
@@ -363,19 +322,14 @@ def _apply_common(args: CommonArgs, raw: RawArgs) -> None:
     args.is_s3 = raw["-s3"]
     args.is_tg = raw["-tg"]
 
-    # folder_name
     m = raw["-m"]
     args.folder_name = f"/{m}".rstrip("/") if len(m) > 0 else ""
 
-    # -i (multi) – tolerant parse
     try:
         args.multi = int(raw["-i"])
     except ValueError, TypeError:
         args.multi = 0
 
-    # -b: a bare flag, or the ``start:end`` slice of the replied-to list. The
-    # empty halves fall back to 0 because ``extract_bulk_links`` puts both
-    # through ``int()``, and ``-b :5`` used to reach it as None from here.
     bulk_raw = raw["-b"]
     if not isinstance(bulk_raw, bool):
         dargs = bulk_raw.split(":")

@@ -116,4 +116,3 @@ async def remove_from_queue_callback(_, query):
                 msg = "This task not in queue!"
     if msg:
         await query.answer(msg, show_alert=True)
-

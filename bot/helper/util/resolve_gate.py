@@ -19,10 +19,6 @@ from typing import Any
 
 from ...core.config_manager import Config
 
-# The live gate: the limit it was built for, and the semaphore itself. One dict
-# rather than two module globals so ``_semaphore`` can swap both without a
-# ``global`` statement. Loose values because the two keys hold different things
-# and the semaphore only exists after the first acquire.
 _gate: dict[str, Any] = {"limit": 0, "sem": None}
 
 

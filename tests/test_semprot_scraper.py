@@ -35,8 +35,6 @@ def semprot_module(monkeypatch):
 
     exceptions_mod.DirectDownloadLinkException = DirectDownloadLinkException
 
-    # The real gateway helper lives in bot/helper/net and binds Config at
-    # import time; this stub package lets it load from disk.
     net_pkg = ModuleType("bot.helper.net")
     net_pkg.__path__ = [
         str(project_root / "bot" / "helper" / "net")
@@ -59,8 +57,6 @@ def semprot_module(monkeypatch):
     }.items():
         monkeypatch.setitem(sys.modules, name, mod)
 
-    # the real gateway helper binds Config at import time; drop any copy an
-    # earlier test left in sys.modules so it binds this fixture's stub
     sys.modules.pop("bot.helper.net.gateway", None)
     sys.modules.pop(
         "bot.helper.download.semprot_scraper", None
@@ -141,7 +137,7 @@ async def test_scrape_pages_with_filter(semprot_module):
         )
     assert links == ["https://vidara.to/abc"]
     assert total_pages == 10
-    assert title == "foo.1"  # no "title" in response → falls back to URL slug
+    assert title == "foo.1"
     call_kwargs = mock_session.get.call_args
     assert call_kwargs[1]["params"]["filter"] == "vidara.to"
     assert call_kwargs[1]["params"]["pageList"] == "1-5"

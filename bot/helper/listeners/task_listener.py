@@ -155,7 +155,6 @@ class TaskListener(TaskConfig):
                 group["tasks"].remove(self.mid)
                 group["total"] -= 1
                 if group["total"] <= 0 and not group["tasks"]:
-                    # nobody left to upload what earlier siblings staged
                     stale = group.get("stage", "")
         if stale:
             await clean_download(stale)
@@ -165,8 +164,6 @@ class TaskListener(TaskConfig):
             self.is_super_chat
             and Config.INCOMPLETE_TASK_NOTIFIER
             and Config.DATABASE_URL
-            # bulk children all share the anchor's link, so one row per task
-            # would collide on insert and be wiped by the first task to finish
             and not self.bulk_child
         ):
             await database.add_incomplete_task(
@@ -174,17 +171,9 @@ class TaskListener(TaskConfig):
             )
 
     async def on_download_complete(self):
-        # Before anything else, and before the sleep below rather than after it.
-        # This method is not re-entrant -- the split, extract and join below all
-        # rewrite files in place -- so the moment it starts, the task has left
-        # the stage a restart could put it back into. Recording that first means
-        # a bot that dies mid-post-processing reports the task as unfinished
-        # instead of running the pipeline over half-processed files.
         await database.set_active_task_state(self.mid, "post")
         await sleep(2)
         if self.is_cancelled:
-            # give the slot back, or the last sibling waits for a total that
-            # will never arrive
             await self.remove_from_same_dir()
             return
 
@@ -200,8 +189,6 @@ class TaskListener(TaskConfig):
                 self.name = download.name()
                 gid = download.gid()
         if bail:
-            # already out of the same-dir group by now; close the batch slot so
-            # the anchor does not sit at "x/y" forever
             await self.register_batch_failure("Cancelled")
             return
         LOGGER.info(f"Download completed: {self.name}")
@@ -209,8 +196,6 @@ class TaskListener(TaskConfig):
         if multi_links:
             await self._finish_merged_task()
             return
-        # a task that merged into a sibling, or shares a folder with one,
-        # stops seeding — same three outcomes as the old nested branches
         if not (self.is_torrent or self.is_qbit) or self.same_dir:
             self.seed = False
 
@@ -262,7 +247,6 @@ class TaskListener(TaskConfig):
                 stage = group.setdefault(
                     "stage", f"{DOWNLOAD_DIR}sd{min(group['tasks'])}"
                 )
-                # wait only while siblings are still expected to register
                 ready = group["total"] <= 1 or len(group["tasks"]) > 1
                 if not ready and monotonic() >= deadline:
                     LOGGER.warning(
@@ -277,19 +261,13 @@ class TaskListener(TaskConfig):
                     group["tasks"].discard(self.mid)
                     group["total"] -= 1
                     break
-            # locks released before sleeping so siblings can make progress
             await sleep(1)
 
         spath = f"{self.dir}{self.folder_name}"
         dpath = f"{stage}{self.folder_name}"
-        # the lock serialises the moves; asyncio locks are FIFO and nothing is
-        # awaited between the decision above and acquiring it, so merges run in
-        # decision order -- the last member therefore queues behind every
-        # earlier merge and cannot start uploading a half filled staging dir
         async with same_directory_lock:
             if last:
                 if not await aiopath.exists(dpath):
-                    # sole member of the group, nothing was staged for us
                     return False
                 LOGGER.info(
                     f"Collecting staged files of {self.folder_name} into {self.mid}"
@@ -298,7 +276,6 @@ class TaskListener(TaskConfig):
                 await move_and_merge(spath, dpath, self.mid)
             except Exception as e:
                 LOGGER.error(f"Same dir merge failed for {self.mid}: {e}")
-                # upload what we have rather than leave it stranded on disk
                 return False
         if not last:
             LOGGER.info(f"Moved files of {self.mid} to {dpath}")
@@ -429,10 +406,6 @@ class TaskListener(TaskConfig):
 
     async def _start_upload(self, up_dir, gid):
         """Queue the upload if needed, then hand the files to their destination."""
-        # The bytes are final by now: everything the download funnel does is
-        # done, so a restart from here must go straight to the upload and must
-        # not be sent back through ``on_download_complete``, which would split
-        # and extract files that have already been split and extracted.
         await database.set_active_task_up(self.mid, up_dir)
         add_to_queue, event = await check_running_tasks(self, "up")
         await start_from_queued()
@@ -490,12 +463,6 @@ class TaskListener(TaskConfig):
         del uploader
 
     async def on_upload_complete(self, link, files, folders, mime_type):
-        # A streamed task never reaches ``_start_upload``, so nothing else gives
-        # its download slot back. Every other task has already lost the slot by
-        # the time it gets here -- ``_release_download_slot`` on the way in, or
-        # ``check_running_tasks`` when ``QUEUE_ALL`` is what holds it -- which
-        # makes this a no-op for them. Either way the invariant is the same:
-        # once this method has run, the mid holds no download slot.
         released = False
         async with queue_dict_lock:
             if self.mid in non_queued_dl:
@@ -511,15 +478,8 @@ class TaskListener(TaskConfig):
         ):
             await database.rm_complete_task(self.message.link)
 
-        # The record is what a later /copy replays; without it the only way
-        # to put this task's files anywhere else is to download them again.
-        # A failed save must not take the summary with it: an 8,609-file task
-        # died here when its INSERTs exceeded PostgreSQL's 65,535 bind
-        # parameter cap, leaving the task at 100% with no report at all.
         if Config.DATABASE_URL and self.copy_units:
             try:
-                # Chat.id is optional only for the partial updates pyrogram builds;
-                # a command message the bot is handling came from a real chat.
                 await database.save_copy_record(
                     chat_of(self.message).id,  # pyrefly: ignore[bad-argument-type]
                     self.mid,
@@ -545,11 +505,7 @@ class TaskListener(TaskConfig):
                     "files": files,
                     "link": link,
                     "mime_type": "",
-                    # each child of a bulk has a mid of its own, and the
-                    # summary is the only place they are all listed
                     "mid": self.mid,
-                    # the summary is also where a child says what streaming
-                    # cost it, since it has no message of its own
                     "notices": self.stream_notices,
                 }
             )
@@ -569,11 +525,6 @@ class TaskListener(TaskConfig):
                     await sleep(1)
                 await send_message(self.message, chunk)
 
-        # The completion message is out, which is what a resumed task would have
-        # been resuming for. Dropped here rather than at the top of the method
-        # so a bot that dies while sending it comes back to a task that is
-        # still on the books -- and, with the uploaded-file record, one that
-        # knows which files it may not send a second time.
         await database.rm_active_task(self.mid)
         await database.rm_uploaded_files(self.mid)
 
@@ -601,10 +552,6 @@ class TaskListener(TaskConfig):
             upload_chat_of.pop(self.mid, None)
 
         await start_from_queued()
-        # This task is off the books; if it was the last one and an update is
-        # waiting, ``start_from_queued`` had nothing to start and the bot may
-        # now restart. The periodic watcher would find out within a minute;
-        # this makes it the same moment the user sees the task finish.
         schedule_restart_if_idle()
 
     async def on_download_error(self, error, button=None):
@@ -646,8 +593,6 @@ class TaskListener(TaskConfig):
         self._torbox_torrent_id = 0
         self._torbox_web_id = 0
         if self._batch():
-            # a bulk of dead links would answer with one message per link;
-            # the anchor carries the failures instead
             await self.register_batch_failure(error)
         else:
             await send_message(
@@ -666,10 +611,6 @@ class TaskListener(TaskConfig):
         after this one was removed, which decides whether the status message is
         torn down or merely refreshed.
         """
-        # Nothing here is worth coming back to -- the task failed, and the
-        # ``clean_download`` below is about to remove what it left on disk.
-        # Dropped first, so a restart cannot adopt a directory this method is in
-        # the middle of deleting.
         await database.rm_active_task(self.mid)
         await database.rm_uploaded_files(self.mid)
 
@@ -705,8 +646,6 @@ class TaskListener(TaskConfig):
             await sweep_unless_stopping(clean_download, self.up_dir)
         if self.thumb and await aiopath.exists(self.thumb):
             await remove(self.thumb)
-        # Last, so the teardown above is not cut short by the restart it may
-        # trigger when this was the final task.
         schedule_restart_if_idle()
 
     async def on_upload_error(self, error, silent=False):

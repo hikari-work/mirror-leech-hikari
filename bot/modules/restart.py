@@ -116,13 +116,6 @@ async def perform_restart(restart_message: Message | str | None = None) -> None:
         for intvl in list(st.values()):
             intvl.cancel()
     await TorrentManager.close_all()
-    # No ``clean_all``, and the engines are absent from the pattern below.
-    # Both are what made a restart cost every running task: the downloads
-    # are the engines' and they survive this process, so wiping the
-    # directory or killing the daemons threw away work that had nothing
-    # wrong with it. What is left in the pattern is this process's own
-    # children -- gunicorn, and the ffmpeg/7z/split children of a post
-    # processing stage, which really do have to go with it.
     proc1 = await create_subprocess_exec(
         "pkill",
         "-9",
@@ -131,12 +124,6 @@ async def perform_restart(restart_message: Message | str | None = None) -> None:
     )
     proc2 = await create_subprocess_exec("python3", "update.py")
     await gather(proc1.wait(), proc2.wait())
-    # ``send_message`` answers with the error text instead of a message when
-    # the reply fails -- a ``reply_to`` deleted in the meantime, for one. The
-    # restart goes ahead either way, so the note telling
-    # ``restart_notification`` which message to edit is left unwritten
-    # instead of raising out of the handler here, which used to skip
-    # ``osexecl`` and leave the bot stopped with nothing to bring it back.
     if restart_message is not None and not isinstance(restart_message, str):
         async with aiopen(".restartmsg", "w") as f:
             await f.write(f"{chat_of(restart_message).id}\n{restart_message.id}\n")

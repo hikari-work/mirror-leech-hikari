@@ -54,9 +54,6 @@ def no_disk(monkeypatch):
     monkeypatch.setattr(tl, "get_path_size", get_path_size)
 
 
-# ── the rows ────────────────────────────────────────────────────────
-
-
 def test_there_is_a_row_per_destination():
     assert set(tl._DESTINATIONS) == {"tg", "s3", "ftp"}
 
@@ -84,12 +81,7 @@ def test_each_row_builds_the_status_line_for_its_own_uploader(destination, expec
     status = tl._DESTINATIONS[destination].status(listener, obj, "gid")
 
     assert isinstance(status, expected)
-    # both are uploads: TelegramStatus serves downloads too, and is built with
-    # the direction spelled out for exactly that reason
     assert status.status() == MirrorStatus.STATUS_UPLOAD
-
-
-# ── the pipeline reads them ─────────────────────────────────────────
 
 
 async def test_a_telegram_task_splits_its_files():

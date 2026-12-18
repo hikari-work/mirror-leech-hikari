@@ -32,7 +32,6 @@ from ..registry import register
 
 FILESTER_PATH = "/api/v1/scrape/filester"
 FILESTER_DOMAINS = ("filester.me", "filester.si", "filester.gg", "filester.sh")
-# The alias the endpoint's allowlist accepts, and what a .sh link is rewritten to.
 FILESTER_HOST = "filester.me"
 FILESTER_ATTEMPTS = 3
 FILESTER_MAX_RETRY_DELAY = 30

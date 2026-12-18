@@ -52,8 +52,6 @@ def uploader_module(monkeypatch):
     def _passthrough(*_args, **_kwargs):
         return lambda func: func
 
-    # Kept in a local so the module stub and ``user_session`` below hand out the
-    # same object; a test that swaps a client on it swaps it for both.
     tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock())
 
     aiofiles_os = _stub(
@@ -99,7 +97,6 @@ def uploader_module(monkeypatch):
         "bot.core": _pkg("bot.core"),
         "bot.core.config_manager": _stub(
             "bot.core.config_manager",
-            # the four settings ``_user_settings`` reads, so a test can drive it
             Config=SimpleNamespace(
                 DATABASE_URL="",
                 MEDIA_GROUP=False,
@@ -110,15 +107,9 @@ def uploader_module(monkeypatch):
         "bot.core.telegram_manager": _stub(
             "bot.core.telegram_manager",
             TgClient=tg_client,
-            # The real one stands for "the user session, which exists on this
-            # path"; here it always does.
             user_session=lambda: tg_client.user,
         ),
         "bot.helper": _pkg("bot.helper"),
-        # Real path: the uploader delegates its copy fan-out to
-        # ``storage.copy_records``, which imports nothing stubbed, so it is
-        # loaded for real from disk. The individual ``bot.helper.util.*``
-        # stubs below still win, because a sys.modules entry beats the path.
         "bot.helper.util": _pkg("bot.helper.util"),
         "bot.helper.storage": _pkg(
             "bot.helper.storage",
@@ -144,10 +135,6 @@ def uploader_module(monkeypatch):
         "bot.helper.util.shutil_helper": _stub(
             "bot.helper.util.shutil_helper", rmtree=AsyncMock()
         ),
-        # Real path, not a stub: the uploader reads a flood's wait through
-        # ``telegram.flood``, which needs nothing but the stubbed
-        # ``pyrogram.errors`` to import. ``message_utils`` still resolves to the
-        # stub below, because sys.modules wins over the path.
         "bot.helper.telegram": _pkg(
             "bot.helper.telegram",
             str(root / "bot" / "helper" / "telegram"),
@@ -158,8 +145,6 @@ def uploader_module(monkeypatch):
             delete_message=AsyncMock(),
             rich_input=lambda text: ("rich", text),
         ),
-        # Real path: the uploader, flood pacer and media-group batcher all live
-        # in this package and load from disk.
         "bot.helper.upload": _pkg(
             "bot.helper.upload",
             str(root / "bot" / "helper" / "upload"),
@@ -171,11 +156,6 @@ def uploader_module(monkeypatch):
 
     pkg = "bot.helper.upload"
     target = f"{pkg}.telegram_uploader"
-    # The siblings are popped too: they bind the stubbed FloodWait and
-    # InputMedia classes at import time, so a copy left behind would hand the
-    # next test file the wrong ones.
-    # ``telegram.flood`` is real but imported under the stubbed errors,
-    # so it is dropped with them.
     siblings = (
         f"{pkg}.flood_pacer",
         f"{pkg}.media_group_batcher",
@@ -241,9 +221,6 @@ def _make_uploader(uploader_module):
     return uploader
 
 
-# --- _resolve_thumb --------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_thumbnail_prefers_the_yt_dlp_sidecar(uploader_module):
     uploader = _make_uploader(uploader_module)
@@ -276,7 +253,6 @@ async def test_existing_thumb_wins_over_any_lookup(uploader_module):
 async def test_thumbnail_skips_search_for_images(uploader_module, monkeypatch):
     uploader = _make_uploader(uploader_module)
     cover = AsyncMock(return_value="/gen/cover.jpg")
-    # The module binds the helper at import time, so patch it there.
     monkeypatch.setattr(uploader_module, "get_audio_thumbnail", cover)
 
     thumb = await uploader._resolve_thumb("a.jpg", None, False, True, True)
@@ -306,9 +282,6 @@ async def test_video_sent_as_document_keeps_no_cover_lookup(
     thumb = await uploader._resolve_thumb("a.mkv", None, True, True, False)
     assert thumb is None
     cover.assert_not_awaited()
-
-
-# --- _temp_thumb -----------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -356,9 +329,6 @@ async def test_temp_thumb_keeps_thumb_of_aborted_send(uploader_module):
     uploader_module.remove.assert_not_awaited()
 
 
-# --- sender dispatch -------------------------------------------------------
-
-
 def _sender_names(uploader_module):
     return sorted(
         uploader_module.TelegramUploader._SENDERS[k].__name__
@@ -395,9 +365,6 @@ def test_pick_key_buckets_by_media_type(uploader_module):
     assert uploader._pick_key(False, False, False, False) == "documents"
 
 
-# --- reply target and client routing ---------------------------------------
-
-
 def test_send_client_follows_the_hybrid_size_switch(uploader_module):
     """Hybrid leech flips client per file, which is why the anchor is addressed
     by id instead of being re-fetched through whichever client needs it next."""
@@ -419,9 +386,6 @@ def test_reply_args_target_the_anchor_chat_and_topic(uploader_module):
     assert args["chat_id"] == uploader._sent_msg.chat.id
     assert args["message_thread_id"] == 77
     assert args["reply_parameters"].message_id == uploader._sent_msg.id
-
-
-# --- the delete that follows a successful send -----------------------------
 
 
 async def _drive_one_file(uploader_module, monkeypatch, *, cancelled=False):
@@ -519,9 +483,6 @@ async def test_a_cancelled_task_keeps_what_it_did_not_send(
     assert removed == []
 
 
-# --- what streaming switches off -------------------------------------------
-
-
 class _Recorder:
     """The module logger, kept so a test can assert what was *not* written."""
 
@@ -589,7 +550,7 @@ async def test_a_streamed_upload_skips_what_is_not_media(uploader_module, monkey
     """
     _, sent = await _send_one(uploader_module, monkeypatch, "/tmp/task/a.mkv")
 
-    assert sent == ["/tmp/task/a.mkv"]  # a plain file still goes out
+    assert sent == ["/tmp/task/a.mkv"]
 
     for dirname in ("yt-dlp-thumb", "movie_mltbss"):
         _, sent = await _send_one(
@@ -623,9 +584,6 @@ async def test_a_file_that_vanished_during_a_shutdown_is_not_an_error(
     assert "not exists" in logger.errors[0]
 
 
-# --- _msg_to_reply ---------------------------------------------------------
-
-
 async def test_the_upload_placeholder_is_sent_as_a_rich_message(uploader_module):
     """The message the uploads reply to is user-visible, so it is rich too."""
     uploader = _make_uploader(uploader_module)
@@ -643,9 +601,6 @@ async def test_the_upload_placeholder_is_sent_as_a_rich_message(uploader_module)
     assert "text" not in kwargs
     assert kwargs["chat_id"] == -1001
     assert kwargs["message_thread_id"] == 7
-
-
-# --- _send_as_photo --------------------------------------------------------
 
 
 @pytest.mark.asyncio

@@ -5,37 +5,26 @@ extend-exclude = [".venv", "qBittorrent"]
 
 [tool.ruff.lint]
 select = [
-    "E",    # pycodestyle errors (includes E722 bare except)
-    "F",    # pyflakes
-    "W",    # pycodestyle warnings
-    "I",    # isort — import order
-    "UP",   # pyupgrade
-    "C901", # mccabe complexity
-    "S307", # suspicious eval usage
+    "E",
+    "F",
+    "W",
+    "I",
+    "UP",
+    "C901",
+    "S307",
 ]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
-# Ledger utang lint: temuan yang sudah ada sebelum refactor, dicabut per fase
-# (lihat REFACTOR_PLAN.md §3). Saat suatu fase menyentuh file, hapus barisnya
-# dan bereskan temuan yang tersisa — baru dianggap selesai.
 [tool.ruff.lint.per-file-ignores]
-# --- Fase 1 — leech.py + ytdlp.py ---
 "bot/modules/leech.py"                                                    = ["C901", "E501", "E722", "I001"]
 "bot/modules/ytdlp.py"                                                    = ["C901", "E501", "E722", "I001", "S307"]
 
-# --- Fase 2 — task_config package (ex common.py) ---
-# settings_resolver.py sudah dicabut: `before_start()` dipecah jadi langkah
-# bernama (Fase 2b), jadi C901/E501/E722 tidak ada lagi di file itu.
 "bot/helper/task/batch_tracker.py"                                 = ["C901", "E501", "E722"]
 "bot/helper/task/multi_link.py"                                    = ["C901", "E501", "E722"]
 "bot/helper/task/media_pipeline.py"                                = ["C901", "E501", "E722"]
 
-# --- Fase 3 — direct_link_generators package (ex direct_link_generator.py) ---
-# Handler dipindah apa adanya (perilaku tidak berubah), jadi utang lint ikut
-# pindah. registry.py, _common.py, hosts/__init__.py, dan __init__.py sudah
-# bersih dan sengaja tidak didaftarkan di sini.
 "bot/helper/download/direct_link_generators/hosts/cloud.py"         = ["E501"]
 "bot/helper/download/direct_link_generators/hosts/filehosts.py"     = ["E501"]
 "bot/helper/download/direct_link_generators/hosts/gofile.py"        = ["C901"]
@@ -48,44 +37,12 @@ max-complexity = 10
 "bot/helper/download/direct_link_generators/hosts/swisstransfer.py" = ["C901", "E501", "F841"]
 "bot/helper/download/direct_link_generators/hosts/vidoy.py"         = ["C901"]
 
-# --- Fase 4 — debrid resolver ---
-# alldebrid_resolver.py dan torbox_resolver.py sudah dibereskan; sisa E722
-# adalah cleanup best-effort yang memang harus menelan apa pun (Fase 10).
 "bot/helper/download/alldebrid_resolver.py"      = ["E722"]
 
-# --- Fase 5 — telegram_uploader._upload_file ---
-# Seluruh entri untuk `telegram_uploader.py` sudah dicabut, dan itu bukan karena
-# ambangnya dilonggarkan. E501/I001 hilang di Fase 5, E722 di Fase 10 (bare
-# `except:` di properti `speed`), dan C901 terakhir — `_upload_one` (CX 12) —
-# hilang sendiri di Fase 11b saat blok hold pindah ke `MediaGroupBatcher`. Jadi
-# `upload_utils/` sekarang tidak punya utang lint sama sekali, termasuk
-# `flood_pacer.py` (Fase 11a) dan `media_group_batcher.py` (Fase 11b) yang memang
-# lahir bersih. Diverifikasi dengan:
-#   ruff check bot/helper/upload/ \
-#       --config 'lint.per-file-ignores = {}'
-# Kalau ada yang menambah baris untuk direktori ini lagi, itu regresi.
 
-# --- Fase 6 — task_listener.on_download_complete ---
-# `on_download_complete` sudah dipecah; F401 dan I001 dicabut. Sisa C901 ada di
-# tiga handler yang bukan target fase ini (`on_upload_complete` CX 15,
-# `on_download_error` CX 17, `on_upload_error` CX 12) berikut dua E501 di
-# dalamnya; E722 adalah cleanup best-effort. Semuanya scope Fase 10.
 "bot/helper/listeners/task_listener.py"                                   = ["C901", "E501", "E722"]
 
-# --- Fase 7 — settings UI ---
-# `get_user_settings`/`get_menu` pindah ke package settings/ dan kedua router
-# callback jadi dict dispatch, jadi C901/E501/E741/I001/E721 dicabut. S307 juga
-# sudah dicabut: empat `eval()` diganti `settings/literals.parse_literal`
-# (commit `fix:` tersendiri, karena perilakunya berubah — lihat
-# REFACTOR_PLAN.md §Fase 7). Kedua file tidak punya utang lint lagi.
 
-# --- Fase 8 — handlers.py ---
-# `add_handlers()` jadi table-driven dan `from ..modules import *` diganti impor
-# eksplisit, jadi F403/F405/I001 dicabut. File ini tidak punya utang lint lagi.
-
-# --- Fase 9 — rss.py ---
-
-# --- Fase 10 — sapu bersih hygiene (sisanya) ---
 "bot/__init__.py"                                                         = ["E402", "I001"]
 "bot/__main__.py"                                                         = ["E402", "I001"]
 "bot/core/config_manager.py"                                              = ["C901", "E501", "I001"]
@@ -146,20 +103,4 @@ max-complexity = 10
 "web/wserver.py"                                                          = ["C901", "E402", "E501", "I001"]
 
 [tool.pyrefly]
-# `tests/` dan `tools/` sengaja di luar cakupan: keduanya nol anotasi dan
-# temuannya (121 + 43) akan menenggelamkan yang dari kode produksi. Masukkan
-# nanti kalau baseline di bawah sudah tipis.
 project-includes = ["bot", "web"]
-
-# Utang type-check dicatat di `pyrefly-baseline.json`, bukan sebagai daftar
-# kode-error yang dimatikan per file. Bedanya penting: mematikan `bad-assignment`
-# untuk satu modul juga menelan `bad-assignment` *baru* di modul itu, sementara
-# baseline mencatat temuan satu per satu — temuan baru tetap dilaporkan meskipun
-# jenis dan file-nya sama, dan entri yang sudah dibereskan hilang sendiri.
-#
-#   pyrefly check --baseline pyrefly-baseline.json    # yang dijalankan CI
-#   pyrefly check                                     # semua utang, tanpa filter
-#   pyrefly check --update-baseline --baseline pyrefly-baseline.json
-#
-# Perintah ketiga hanya untuk saat utang benar-benar dibereskan atau sengaja
-# diterima; jangan dipakai untuk membungkam temuan baru.

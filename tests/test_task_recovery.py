@@ -110,9 +110,6 @@ def announced(monkeypatch):
     return sent
 
 
-# ── what cannot come back ─────────────────────────────────────────────
-
-
 async def test_a_row_is_forgotten_even_when_its_task_cannot_be_placed(store) -> None:
     """The row exists to survive the gap, not to be retried forever.
 
@@ -180,9 +177,6 @@ def test_the_reason_a_task_was_not_resumed_is_specific(row, expected) -> None:
     assert expected in task_recovery._why(row)
 
 
-# ── what comes back ───────────────────────────────────────────────────
-
-
 async def test_a_chat_gets_one_status_message_however_many_tasks_returned(
     store, announced, monkeypatch
 ) -> None:
@@ -233,9 +227,6 @@ async def test_an_empty_book_of_tasks_sweeps_without_announcing(
 
     assert announced == []
     assert wire.removed == []
-
-
-# ── the sweep ─────────────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -326,9 +317,6 @@ async def test_a_torrent_tagged_with_a_recovered_task_survives(monkeypatch) -> N
     assert torrents.tags_deleted == [["99"]]
 
 
-# ── the two engines that can be re-attached ───────────────────────────
-
-
 async def test_aria2_is_re_attached_by_the_directory_it_writes_into(
     monkeypatch,
 ) -> None:
@@ -411,7 +399,7 @@ async def test_the_notice_a_resumed_stream_writes_names_what_was_sent(
     await task_recovery.downgrade_stream(listener)
 
     notices = listener.stream_notices
-    assert len(notices) == 4  # three from the policy, one for the delivered
+    assert len(notices) == 4
     assert "2 file(s) were already sent" in notices[-1]
     assert "a.mkv, b.mkv" in notices[-1]
     assert "a.mkv" not in notices[0]
@@ -448,6 +436,5 @@ async def test_an_ordinary_task_is_left_alone(store) -> None:
     store()
 
     assert listener.stream_upload is False
-    # not called by the pass at all -- the caller branches on the flag
     assert listener.extract is True
     assert listener.seed is True

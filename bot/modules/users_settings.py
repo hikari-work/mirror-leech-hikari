@@ -159,7 +159,6 @@ def _stored_presets(user_id):
     user_dict = user_data.setdefault(user_id, {})
     presets = user_dict.get("COPY_PRESETS")
     if not isinstance(presets, dict):
-        # "Remove" leaves a "" behind, which is an opinion but not a mapping.
         presets = user_dict["COPY_PRESETS"] = {}
     return presets
 
@@ -299,7 +298,6 @@ async def ffmpeg_variables(
         return
     await edit_message(message, msg, buttons.build_menu(2))
     if key in ffc and value:
-        # Collect the value, then drop back to the variable list for this key.
         pfunc = partial(set_ffmpeg_variable, key=key, value=value, index=index)
         await event_handler(client, query, pfunc)
         await ffmpeg_variables(client, query, message, user_id, key)
@@ -453,8 +451,6 @@ async def _draw_copy_preset(ctx, name):
     await edit_message(ctx.message, text, buttons.build_menu(2))
 
 
-# The two prompts a preset screen can raise, each with the collector that reads
-# the answer. Keyed by the verb the callback carries.
 _COPY_PROMPTS = {
     "add": (
         add_copy_dests,
@@ -515,8 +511,6 @@ async def _act_copynew(ctx):
     await _draw_copy_presets(ctx)
 
 
-# The three actions that ask the user for a message differ only in the prompt
-# they show and the collector they hand the reply to.
 _EVENT_ACTIONS = {
     "set": (
         set_option,
@@ -556,8 +550,6 @@ async def _act_remove(ctx):
         await database.update_user_data(ctx.user_id)
 
 
-# "Reset All" wipes settings but not identity: auth level, the thumbnail file
-# and the login session survive.
 _KEEP_ON_RESET = ("SUDO", "AUTH", "THUMBNAIL", "USER_SESSION_STRING")
 
 
@@ -628,8 +620,6 @@ async def edit_user_settings(client, query):
         thumb_path=f"thumbnails/{user_id}.jpg",
         user_dict=user_data.get(user_id, {}),
     )
-    # "close" has no handler of its own: it and any unknown action both fall
-    # through to closing the screen, exactly as the old `else` branch did.
     await _USER_ACTIONS.get(data[2], _act_close)(ctx)
 
 

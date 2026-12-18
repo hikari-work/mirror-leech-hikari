@@ -54,16 +54,10 @@ single slow scrape was fatal and the share read as dead.
 TERABOX_ATTEMPTS = 3
 TERABOX_MAX_RETRY_DELAY = 30
 
-# The anti-bot gate: a gated dlink answers HTTP 200 with a ~114 byte
-# ``{"errno":400141,"errmsg":"need verify"}`` document instead of the file, so a
-# download has to be judged by its body and not by its status.
 TERABOX_GATE_ERRNO = 400141
 TERABOX_PROBE_BYTES = 2048
 TERABOX_PROBE_TIMEOUT = 30
 
-# "Come back later" statuses. A bulk used to give up on the first 429 and report
-# the share as dead, which is how half a batch could fail while every link in it
-# was fine.
 TERABOX_RETRY_STATUSES = (408, 425, 429)
 
 
@@ -139,9 +133,6 @@ def terabox_gated(session: Session, url: str, header: list[str]) -> bool:
     try:
         headers = dict(line.split(": ", 1) for line in header)
         headers["Range"] = f"bytes=0-{TERABOX_PROBE_BYTES - 1}"
-        # Plain bytes, because aria2 sends no Accept-Encoding either and a
-        # gzipped gate document hides the errno this looks for. Measured on the
-        # CDN: one dlink answered a request with HTTP 200 and gzipped JSON.
         headers["Accept-Encoding"] = "identity"
         with session.get(
             url, headers=headers, timeout=TERABOX_PROBE_TIMEOUT, stream=True
@@ -202,9 +193,6 @@ def terabox_read(
     files = [f for f in (response.get("files") or []) if f.get("dlink")]
     if not files:
         reason = warning.split(";")[0] if warning else "No download links found"
-        # A listed share with no dlinks in it is a final answer -- but the
-        # status still decides: the gateway answers a throttled scrape with 429,
-        # and that is worth another attempt however the body reads.
         return None, "", reason, retryable, retry_after
 
     return response, header_cookie, None, False, None
@@ -284,8 +272,6 @@ def _collect_contents(files: list[dict], source: str) -> tuple[list[dict], int]:
                 "path": ospath.dirname(file.get("path", "")).lstrip("/"),
                 "filename": file.get("name", ""),
                 "url": file["dlink"],
-                # The downloader re-mints a single file through this when the CDN
-                # answers it with the gate instead of the file.
                 "source": source,
             }
         )
@@ -303,8 +289,6 @@ def terabox(url: str) -> str | tuple[str, list[str]] | dict:
 
     response, files, header = _resolve_share(_share_params(url))
 
-    # The gateway's own session wins: it is the one the dlinks were minted with.
-    # Config.TERABOX_NDUS is only the fallback when the header is absent.
     if not any(line.startswith("Cookie:") for line in header):
         LOGGER.warning(
             f"Terabox: no cookie for CDN; dlinks may 403. {response.get('warning', '')}"

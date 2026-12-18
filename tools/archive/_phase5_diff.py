@@ -22,10 +22,6 @@ ROOT = Path(__file__).resolve().parent.parent
 TARGET = "bot/helper/mirror_leech_utils/upload_utils/telegram_uploader.py"
 MODNAME = "bot.helper.mirror_leech_utils.upload_utils.telegram_uploader"
 
-# --------------------------------------------------------------------------
-# stub environment
-# --------------------------------------------------------------------------
-
 
 class _Err(Exception):
     pass
@@ -78,7 +74,6 @@ class _FakeImage:
         return False
 
 
-# Mutable knobs the scenarios drive; the stub modules read them at call time.
 class World:
     def __init__(self):
         self.log = []
@@ -87,8 +82,8 @@ class World:
         self.audio_thumb = None
         self.video_thumb = None
         self.frames_thumb = None
-        self.raise_on = {}  # call name -> exception factory
-        self.cancel_after = None  # call name -> flips is_cancelled
+        self.raise_on = {}
+        self.cancel_after = None
         self.listener = None
 
     def record(self, name, *args):
@@ -267,7 +262,6 @@ def install_stubs():
     }
     mods["bot"].__path__ = []
     sys.modules.update(mods)
-    # asyncio.sleep is imported by name inside the module under test
     import asyncio as _aio
 
     _aio.sleep = _sleep
@@ -293,11 +287,6 @@ def load_old():
 def load_new():
     sys.modules.pop(MODNAME, None)
     return importlib.import_module(MODNAME)
-
-
-# --------------------------------------------------------------------------
-# fakes
-# --------------------------------------------------------------------------
 
 
 class FakeMessage:
@@ -444,7 +433,6 @@ async def run_one(module, scenario, seed):
     WORLD.raise_on = scenario.get("raise_on", {})
     WORLD.cancel_after = scenario.get("cancel_after")
 
-    # Capture what the module logs; wording and level are user-visible.
     records = []
 
     class _Capture(logging.Handler):
@@ -469,10 +457,6 @@ async def run_one(module, scenario, seed):
     return list(WORLD.log), state
 
 
-# --------------------------------------------------------------------------
-# scenarios
-# --------------------------------------------------------------------------
-
 PHOTO = (False, False, True)
 VIDEO = (True, False, False)
 AUDIO = (False, True, False)
@@ -483,7 +467,6 @@ VIDEO_AUDIO = (True, True, False)
 def _single_file_scenarios():
     out = []
 
-    # --- one file of each type, with and without a user thumbnail ---
     for label, dt in [
         ("photo", PHOTO),
         ("video", VIDEO),
@@ -507,7 +490,6 @@ def _single_file_scenarios():
                     )
                 )
 
-    # --- thumbnail resolution ladder ---
     yt = "/tmp/task/yt-dlp-thumb/a.jpg"
     beside = "/tmp/task/a.jpg"
     for label, existing, audio_thumb, dt in [
@@ -533,7 +515,6 @@ def _single_file_scenarios():
             )
         )
 
-    # --- stale user thumbnail is dropped ---
     out.append(
         (
             "stale user thumb dropped",
@@ -564,7 +545,6 @@ def _single_file_scenarios():
 def _thumb_cleanup_scenarios():
     out = []
 
-    # --- generated thumbnail cleanup ---
     for label, dt, extra in [
         ("video generated", VIDEO, {"video_thumb": "/gen/vid.jpg"}),
         (
@@ -590,7 +570,6 @@ def _thumb_cleanup_scenarios():
 def _grouping_scenarios():
     out = []
 
-    # --- album batching ---
     out.append(
         (
             "album fills to ten",
@@ -616,7 +595,6 @@ def _grouping_scenarios():
         )
     )
 
-    # --- split-file media groups ---
     out.append(
         (
             "split video group fills",
@@ -685,7 +663,6 @@ def _grouping_scenarios():
         )
     )
 
-    # --- base message bookkeeping ---
     for label, extra in [
         ("plain", {}),
         ("pending album", {"doc_type": PHOTO}),
@@ -705,7 +682,6 @@ def _grouping_scenarios():
 def _failure_scenarios():
     out = []
 
-    # --- cancellation ---
     for label, dt in [
         ("photo", PHOTO),
         ("video", VIDEO),
@@ -744,7 +720,6 @@ def _failure_scenarios():
             )
         )
 
-    # --- flood waits ---
     for label, call, dt in [
         ("photo", "reply_photo", PHOTO),
         ("video", "reply_video", VIDEO),
@@ -775,7 +750,6 @@ def _failure_scenarios():
         )
     )
 
-    # --- bad request fallback to document ---
     out.append(
         (
             "badrequest photo falls back to document",
@@ -832,7 +806,6 @@ def _failure_scenarios():
         )
     )
 
-    # --- other failures ---
     out.append(
         (
             "rpc error propagates",
@@ -891,7 +864,6 @@ def _failure_scenarios():
         )
     )
 
-    # --- failures before the media bucket is known ---
     for call, exc, label in [
         ("get_document_type", lambda _n: BadRequest("probe"), "probe badrequest"),
         ("get_document_type", lambda _n: ValueError("probe"), "probe plain error"),
@@ -927,11 +899,6 @@ async def main():
     old = load_old()
     new = load_new()
 
-    # Two intentional deviations are re-run after the main sweep to prove they
-    # are the only differences, so a future refactor can treat the harness as
-    # a pass/fail gate. Pre-dispatch BadRequest is one of them: the old code
-    # raised an UnboundLocalError over the real error, the new one propagates
-    # the BadRequest itself.
     EXPECTED = {
         "pre-dispatch probe badrequest",
         "pre-dispatch cover badrequest",

@@ -49,9 +49,6 @@ async def update_aria2_options():
         await TorrentManager.aria2.changeGlobalOption(aria2_options)
 
 
-# Settings left behind by the JDownloader, Usenet, gallery-dl and cloud-upload
-# code that this bot no longer carries. Config.load_dict already ignores keys it
-# does not know, so this only keeps the stored documents from growing stale.
 _LEGACY_CONFIG_KEYS = (
     "JD_EMAIL",
     "JD_PASS",
@@ -112,10 +109,6 @@ async def migrate_legacy_keys(bot_id):
     if not database.is_connected:
         return
 
-    # The Mongo `$unset` has no SQL counterpart cleaner than "read, pop the
-    # legacy keys, write back only when something changed". Both are no-ops on
-    # a doc that holds none of them, so a restart repeats no work and logs
-    # nothing -- the property `$unset` gave for free.
     removed = 0
     for reader, writer in (
         (database.read_config, database.replace_config),
@@ -142,8 +135,6 @@ async def migrate_legacy_keys(bot_id):
         await database.save_user_row(user_id, data)
         user_count += 1
 
-    # Matched by name rather than by fetching each one, so a rotated
-    # DB_ENCRYPTION_KEY cannot leave an undecryptable blob behind.
     stale = []
     for name in await database.list_blobs(bot_id=bot_id):
         if name in _LEGACY_BLOBS or name.rsplit("/", 1)[-1] in (
@@ -176,8 +167,6 @@ async def load_settings():
 
     BOT_ID = Config.BOT_TOKEN.split(":", 1)[0]
 
-    # Before anything reads the stored config or writes blobs back to disk, so
-    # a dead file never lands on the filesystem again.
     await migrate_legacy_keys(BOT_ID)
 
     config_dict = await database.read_config(BOT_ID)
@@ -241,23 +230,14 @@ async def restore_users(bot_id):
     re-entered ``user_data`` and never had their file written back.
     """
     rows = {user_id: data for user_id, data in await database.read_user_rows()}
-    # The listing is also what says a user has a file worth fetching: a name
-    # that is not in it has no blob behind it, so asking for one is a round trip
-    # that can only come back empty. There used to be one of those per user, on
-    # the path that runs before the bot answers anything.
     stored = set(await database.list_blobs(bot_id=bot_id))
     for name in stored:
-        # users/<uid>/<KEY>
         parts = name.split("/")
         if len(parts) == 3 and parts[1].lstrip("-").isdigit():
             rows.setdefault(int(parts[1]), {})
     if not rows:
         return
 
-    # Copy presets are their own rows now (global per user), so they are read
-    # separately and overlaid on the jsonb doc -- rows are authoritative for a
-    # user who has them, while a pre-normalisation doc key still serves the
-    # users who do not until the one-shot move runs.
     presets_by_user = await database.read_copy_presets_all()
 
     if not await aiopath.exists("thumbnails"):
@@ -376,11 +356,6 @@ async def load_configurations():
     ).wait()
 
     if not _engine_running():
-        # Both engines are daemons and outlive the bot process, so on a restart
-        # -- which is the common case, and the one a resumed task depends on --
-        # they are already up and starting them again would cost a second
-        # daemon or a failed bind. The script also curls a tracker list on every
-        # boot, which is a network round trip this skips along with it.
         await (await create_subprocess_shell("./aria-nox.sh")).wait()
 
     if Config.BASE_URL:

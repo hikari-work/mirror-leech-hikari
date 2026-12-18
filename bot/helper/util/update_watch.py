@@ -203,7 +203,6 @@ async def restart_if_idle() -> bool:
     try:
         await (restart_hook or _default_restart)()
     except Exception:
-        # The process is still here, so the next pass may try again.
         _restart_started = False
         raise
     return True
@@ -232,8 +231,6 @@ def schedule_restart_if_idle() -> None:
     global _idle_since
 
     if _pending_commit and not _restart_started:
-        # The task left the ledger this instant, so the quiet window starts
-        # here rather than at whenever the ledger was last seen empty.
         _idle_since = None
         bot_loop.create_task(_restart_when_quiet())
 

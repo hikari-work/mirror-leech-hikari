@@ -15,7 +15,6 @@ from typing import Dict, Any
 from psycopg import connect as pg_connect
 from psycopg.rows import dict_row
 
-# Author of the throwaway commit and of anything `_bot_push` commits later.
 GIT_NAME = "Hikari"
 GIT_EMAIL = "119143489+hikari-work@users.noreply.github.com"
 
@@ -89,9 +88,6 @@ def update_checkout(repo: str, branch: str) -> None:
 
     reset = srun(
         [
-            # Identity is written locally, never with --global: update.py runs
-            # outside the container too, and --global would re-author every
-            # repository on the machine.
             f"git init -q \
                      && git config user.name {GIT_NAME} \
                      && git config user.email {GIT_EMAIL} \

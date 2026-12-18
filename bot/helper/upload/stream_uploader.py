@@ -31,9 +31,6 @@ from typing import Any
 
 from ... import LOGGER
 
-# (attribute, flag) pairs whose work a stream cannot do, grouped by why. Kept as
-# one table so the notice a user reads and the attributes actually cleared
-# cannot drift apart.
 _POST_PROCESSING: tuple[tuple[str, str, Any], ...] = (
     ("extract", "-e", False),
     ("compress", "-z", False),
@@ -56,9 +53,6 @@ _DROPPED_BY_STREAM: tuple[tuple[str, tuple[tuple[str, str, Any], ...]], ...] = (
         (("split_size", "-sp", 0),),
     ),
     (
-        # not a preference: the seed branch of ``on_upload_complete`` deletes an
-        # upload directory a stream does not have, and returns before the task
-        # is taken off the status list, so leaving it on strands the task
         "a streamed task never seeds, because the files do not stay on disk",
         (("seed", "-d", False),),
     ),
@@ -198,7 +192,6 @@ class StreamUploader:
             return
         await self._uploader.finalize_stream()
 
-    # ── what streaming cannot do ────────────────────────────────────
 
     def _apply_policy(self) -> None:
         """Apply the streaming policy to this task's listener."""
@@ -223,7 +216,6 @@ class StreamUploader:
         await listener.remove_from_same_dir()
         _note(listener, ["-m"], _MERGE_DROPPED)
 
-    # ── the consumer ────────────────────────────────────────────────
 
     async def _consume(self) -> None:
         """Send the submitted files one at a time, in the order they arrived.
@@ -243,7 +235,6 @@ class StreamUploader:
             if file_path is None:
                 break
             if self._listener.is_cancelled:
-                # keep draining: the producer may be sitting in ``submit``
                 continue
             if upload_task is not None:
                 await gather(upload_task, return_exceptions=True)

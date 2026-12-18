@@ -74,7 +74,6 @@ def ytdlp(monkeypatch):
         return _FakeYdl(params, script, recorded)
 
     def fake_async_to_sync(func, *args, **kwargs):
-        # the two calls the helper makes here are the listener's own callbacks
         events.append(getattr(func, "__name__", "call"))
         return None
 
@@ -82,7 +81,6 @@ def ytdlp(monkeypatch):
     monkeypatch.setattr(ytd, "async_to_sync", fake_async_to_sync)
 
     def helper():
-        # named rather than lambdas: ``events`` records the callback by name
         def on_download_complete():
             pass
 
@@ -120,7 +118,6 @@ def test_a_single_video_is_extracted_only_once(ytdlp):
 
     assert len(ytdlp.calls("extract_info")) == 1
     assert ytdlp.calls("process_ie_result") == [("process_ie_result", result, True)]
-    # the link was not handed to a second extracting download
     assert ytdlp.calls("download") == []
     assert ytdlp.events == ["on_download_complete"]
 
@@ -166,7 +163,6 @@ def test_a_stale_result_is_dropped_before_the_next_probe(ytdlp):
     helper._extract_meta_data()
     assert helper._ie_result is not None
 
-    # the next probe is a playlist, which must not reuse the video above
     ytdlp.script["result"] = {"id": "p1", "entries": [{"id": "v2", "ext": "mp4"}]}
     helper.is_playlist = True
     helper._extract_meta_data()
@@ -189,7 +185,6 @@ def test_a_reused_result_reports_a_failure_the_same_way(ytdlp):
 
     helper._download("/downloads/task")
 
-    # reported, and reported as a failure rather than as a completion
     assert ytdlp.events == ["on_download_error"]
     assert helper._listener.is_cancelled
 

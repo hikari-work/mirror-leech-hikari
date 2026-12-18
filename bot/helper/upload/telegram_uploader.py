@@ -44,9 +44,6 @@ from .flood_pacer import FLOOD_SLACK, FloodPacer
 from .media_group_batcher import MediaGroupBatcher
 
 if TYPE_CHECKING:
-    # Names for the annotations only. Importing them for real would make this
-    # module need the pyrogram classes at import time, which it does not: it
-    # never builds a client or a message, it is handed both.
     from pyrogram import Client
     from pyrogram.types import (
         InputMediaAudio,
@@ -97,16 +94,8 @@ class TelegramUploader:
         self._files_links = False
         self._pacer = FloodPacer(lambda: self._listener.is_cancelled)
         self._batcher = MediaGroupBatcher(self)
-        # Messages sent but not yet copied anywhere. Only kept for a task using
-        # a copy preset; see `_copy_uncopied_to_clone_dumps`.
         self._uncopied = []
-        # Whether the task's messages are being written down for /copy. Set
-        # from `Config.DATABASE_URL` in `_user_settings`: with no database
-        # there is nowhere to hand the units to, so none are collected.
         self._record_units = False
-        # What a previous run of this task already delivered, as paths relative
-        # to `_path`, and how far its sequence got. Empty for a task that is
-        # not resuming anything -- see `_seed_from_checkpoint`.
         self._sent_paths = set()
         self._seq = 0
 
@@ -153,9 +142,6 @@ class TelegramUploader:
             if "MEDIA_GROUP" not in self._listener.user_dict
             else False
         )
-        # A copy preset delivers albums, so it decides the grouping rather than
-        # the user's standing preference: with grouping off there is no album to
-        # copy, and the whole point of the preset is that its chats get one.
         if self._listener.copy_preset:
             self._batcher.enabled = True
         self._lprefix = self._listener.user_dict.get("LEECH_FILENAME_PREFIX") or (
@@ -199,7 +185,6 @@ class TelegramUploader:
                     if self._sent_msg is not None:
                         self._is_private = self._sent_msg.chat.type.name == "PRIVATE"
                 if self._sent_msg is None:
-                    # only reachable when the task was canceled mid wait
                     return False
             except Exception as e:
                 await self._listener.on_upload_error(str(e))
@@ -282,7 +267,6 @@ class TelegramUploader:
             return self._listener.client
         return user_session()
 
-    # --- what the media group batcher asks of the uploader ---
 
     @property
     def anchor(self) -> Message:
@@ -370,21 +354,12 @@ class TelegramUploader:
         The album becomes the anchor: the messages it absorbed are deleted, so
         anything still replying to one of them would have nothing to reply to.
         """
-        # The album is what gets copied, and the messages it carried are about
-        # to be deleted -- there is nothing left to copy one at a time.
         carried = {(msg.chat.id, msg.id) for msg in originals}
         self._uncopied = [msg for msg in self._uncopied if msg not in carried]
         unit = group_unit(sent)
         if self._record_units:
-            # The album replaces what it carried, so the per-message units
-            # already booked for those are struck and one unit for the whole
-            # album takes their place -- in send order, which is the order the
-            # next file's unit will land after.
             strike(self._listener.copy_units, carried)
             record(self._listener.copy_units, unit)
-        # Same replacement, in the record a restart reads: the messages the
-        # album absorbed are deleted below, and their coordinates are what a
-        # resumed task would rebuild its report from.
         await self._checkpoint_album(carried, sent[-1], unit)
         for msg in originals:
             if msg.link in self._msgs_dict:
@@ -477,8 +452,6 @@ class TelegramUploader:
             cap_mono = await self._prepare_file(file_, dirpath)
             await self._batcher.release_unless_continued(f_path)
             if self._listener.hybrid_leech and self._listener.user_transmission:
-                # only picks the client for this file; the anchor is
-                # addressed by id, so nothing has to be re-fetched
                 self._user_session = f_size > 2097152000
             self._last_uploaded = 0
             await self._upload_file(cap_mono, file_, f_path)
@@ -577,8 +550,6 @@ class TelegramUploader:
             if links and row["link"]:
                 self._msgs_dict[row["link"]] = row["label"]
             if self._record_units:
-                # same order the units were recorded in, so the album that is
-                # still to come lands after them
                 record(self._listener.copy_units, row["unit"])
         LOGGER.info(
             f"Resumed upload with {len(rows)} of this task's files already sent:"
@@ -604,10 +575,6 @@ class TelegramUploader:
                 self._error = ""
                 self._up_path = f_path = ospath.join(dirpath, file_)
                 if ospath.relpath(f_path, self._path) in self._sent_paths:
-                    # Sent by the run this one continues, and still on disk
-                    # because the removal that follows a send failed. Its
-                    # message is already in the report built above, so this one
-                    # would be a duplicate in every sense.
                     LOGGER.info(f"Already uploaded, skipping: {f_path}")
                     continue
                 if not await aiopath.exists(self._up_path):
@@ -782,25 +749,13 @@ class TelegramUploader:
         if not await self._SENDERS[attempt.key](self, cap_mono, attempt):
             attempt.aborted = True
             return False
-        # What telegram made of the file beats what the probe guessed, and it is
-        # settled before the filing: filing sends groups, a group send can fail,
-        # and the bucket is what that failure gets judged on.
         attempt.key = self._batcher.classify(o_path) or attempt.key
         if self._listener.copy_preset:
-            # Booked before the filing, because filing can ship an album that
-            # takes this message with it: ``retire_group`` strikes off whatever
-            # an album carried, and what survives is copied at the end.
             sent = self.anchor
             self._uncopied.append((chat_of(sent).id, sent.id))
         unit = single_unit(self.anchor)
         if self._record_units:
-            # Same moment as `_uncopied`, but for every task: this is what a
-            # later /copy replays, and an album that carries this message
-            # strikes the unit below just as it strikes `_uncopied`.
             record(self._listener.copy_units, unit)
-        # And written down for a restart, which is the one thing telegram keeps
-        # no record of. `o_path` and "this file has been sent" are both known
-        # here and nowhere else.
         await self._checkpoint_sent(o_path, file, unit)
         await self._batcher.track(o_path)
         return True
@@ -862,10 +817,6 @@ class TelegramUploader:
         attempt = _Attempt(self._thumb)
         try:
             async with self._temp_thumb(attempt):
-                # The flood wait is handled in here, rather than through
-                # `_pacer.guard`, so the thumbnail outlives the sleep as it did
-                # when cleanup was written out inline. Only the widened gap is
-                # shared with the calls that do retry in place.
                 try:
                     sent = await self._send_one(
                         cap_mono, file, o_path, force_document, attempt
@@ -880,8 +831,6 @@ class TelegramUploader:
         except Exception as err:
             err_type = "RPCError: " if isinstance(err, RPCError) else ""
             LOGGER.error(f"{err_type}{err}. Path: {self._up_path}")
-            # No bucket yet means the probe or the thumbnail failed, not the
-            # send — resending as a document would just fail the same way.
             retryable = attempt.key is not None and attempt.key != "documents"
             if isinstance(err, BadRequest) and retryable:
                 LOGGER.error(f"Retrying As Document. Path: {self._up_path}")
@@ -928,10 +877,6 @@ class TelegramUploader:
         if self._listener.is_cancelled:
             return
         dirpath = ospath.dirname(file_path)
-        # Neither directory holds media: one is yt-dlp's thumbnails and the
-        # other the screenshots of a sample, and ``upload`` walks past both the
-        # same way. A stream hands over whatever path its downloader produced,
-        # so unlike ``upload`` it cannot rely on the walk to filter them.
         stripped = dirpath.strip()
         if stripped.endswith("/yt-dlp-thumb") or stripped.endswith("_mltbss"):
             return

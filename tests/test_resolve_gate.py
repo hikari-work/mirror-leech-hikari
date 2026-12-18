@@ -50,7 +50,6 @@ async def test_gate_caps_concurrent_resolves(monkeypatch):
     state = await _peak_concurrency(12)
 
     assert state["peak"] == 3
-    # capped, not dropped: a gated link is delayed, never skipped
     assert state["ran"] == 12
 
 
@@ -86,7 +85,6 @@ async def test_a_raising_block_releases_its_slot(monkeypatch):
         async with rg.resolve_gate():
             raise RuntimeError("scrape blew up")
 
-    # the next link must not wait on the slot the failed one held
     async def _acquire():
         async with rg.resolve_gate():
             return True

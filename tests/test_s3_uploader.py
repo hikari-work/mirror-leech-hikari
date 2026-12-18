@@ -37,9 +37,6 @@ DEFAULTS = {
 default. Filled in per test so a test only has to say which one it empties."""
 
 
-# ── fakes ───────────────────────────────────────────────────────────
-
-
 class FakeListener:
     """The slice of a task the uploader reads and reports back to."""
 
@@ -69,8 +66,6 @@ class FakeClient:
     def upload_file(self, path, bucket, key, Callback=None, Config=None):
         self.calls.append((path, bucket, key))
         if key == self.cancel_on:
-            # ``/cancel`` sets this from another coroutine; the callback below
-            # is what turns it into a stopped transfer.
             self.listener.is_cancelled = True
         if Callback is not None:
             Callback(7)
@@ -104,9 +99,6 @@ def tree(root, *relative_paths):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(rel.encode())
     return root
-
-
-# ── one task, one folder ────────────────────────────────────────────
 
 
 async def test_one_task_lands_in_one_folder_named_after_its_id(s3, tmp_path):
@@ -159,9 +151,6 @@ async def test_a_configured_key_prefix_wraps_the_task_id(s3, tmp_path, monkeypat
     assert [key for _, _, key in client.calls] == ["mirror/10032/movie.mkv"]
 
 
-# ── what is deliberately not stored ─────────────────────────────────
-
-
 @pytest.mark.parametrize("dirname", ["yt-dlp-thumb", "_mltbss"])
 async def test_a_telegram_scratch_folder_never_reaches_the_bucket(
     s3, tmp_path, dirname
@@ -201,9 +190,6 @@ async def test_one_unreadable_file_does_not_lose_the_others(s3, tmp_path):
     assert [key for _, _, key in client.calls] == ["10032/a.mkv", "10032/b.mkv"]
     assert listener.completed is not None
     assert listener.completed[3] == 1
-
-
-# ── reporting ───────────────────────────────────────────────────────
 
 
 async def test_the_message_carries_exactly_one_link_to_the_folder(s3, tmp_path):
@@ -260,9 +246,6 @@ async def test_a_missing_setting_fails_before_the_files_are_walked(
     assert "S3_BUCKET" in listener.errors[0]
 
 
-# ── stopping ────────────────────────────────────────────────────────
-
-
 async def test_a_cancelled_task_uploads_nothing(s3, tmp_path):
     up_dir = tmp_path / "10032"
     tree(up_dir, "Album/a.mkv")
@@ -287,9 +270,6 @@ async def test_cancelling_mid_transfer_aborts_the_upload_in_flight(s3, tmp_path)
 
     assert [key for _, _, key in client.calls] == ["10032/a.mkv", "10032/b.mkv"]
     assert listener.completed is None
-
-
-# ── progress ────────────────────────────────────────────────────────
 
 
 def test_the_callback_accumulates_what_has_been_sent(s3):
@@ -321,9 +301,6 @@ def test_cancellation_is_the_listeners_to_decide(s3):
     assert uploader.is_cancelled is False
     listener.is_cancelled = True
     assert uploader.is_cancelled is True
-
-
-# ── the work that must not happen on the event loop ─────────────────
 
 
 class _OffloadRecorder:
@@ -419,9 +396,6 @@ async def test_the_client_is_closed_when_the_task_is_done(s3, tmp_path):
     assert closed == [True]
 
 
-# ── the link, and the client that makes it possible ─────────────────
-
-
 def test_the_link_follows_the_browser_apps_own_shape(s3):
     assert s3u.browse_url(FakeListener()) == (
         "http://127.0.0.1:8080/?bucket=bucketmirror&prefix=10032/"
@@ -502,6 +476,4 @@ def test_the_client_is_built_in_the_dialect_r2_accepts(s3, monkeypatch):
     assert recorded["response_checksum_validation"] == "when_required"
     assert recorded["client"]["endpoint_url"] == DEFAULTS["S3_ENDPOINT_URL"]
     assert recorded["client"]["region_name"] == "auto"
-    # folded into endpoint_url it would repeat the bucket at the front of every
-    # key under virtual-hosted addressing
     assert "bucketmirror" not in recorded["client"]["endpoint_url"]

@@ -17,13 +17,10 @@ from ... import LOGGER
 from ...core.config_manager import Config
 from .gateway import gateway_headers, gateway_url
 
-# Final fallback when both the gateway and Config.MEGA_PROXY_URL are empty.
 _DEFAULT_PROXIES = [
     f"https://proxy-{n}.vianstefani754.workers.dev" for n in range(1, 6)
 ]
 
-# The pool rarely changes; a short TTL keeps a burst of tasks on one fetch while
-# still picking up gateway changes within a few minutes.
 _TTL = 300
 
 _cache = {"proxies": None, "ts": 0.0}

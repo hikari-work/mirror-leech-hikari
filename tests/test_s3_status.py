@@ -54,9 +54,6 @@ def _get_download_status():
     return namespace["get_download_status"]
 
 
-# ── the status object ───────────────────────────────────────────────
-
-
 def test_a_bucket_upload_is_an_upload():
     assert status().status() == MirrorStatus.STATUS_UPLOAD
     assert status().status() != MirrorStatus.STATUS_DOWNLOAD
@@ -91,9 +88,6 @@ def test_an_upload_of_an_unknown_size_does_not_break_the_line():
     live.listener.size = 0
 
     assert live.progress() == "0%"
-
-
-# ── the status page ─────────────────────────────────────────────────
 
 
 async def test_an_s3_upload_reports_its_speed_to_the_status_page():

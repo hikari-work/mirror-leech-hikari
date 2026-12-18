@@ -22,9 +22,6 @@ from ..helper.util.bot_utils import new_task, sync_to_async
 from ..helper.util.exceptions import DirectDownloadLinkException
 
 _PAGE_TIMEOUT = 120
-# A shortlink often hides another shortlink, so the chain is walked to its end.
-# The cap only guards against a gateway that keeps answering with shortlinks --
-# a real chain is two or three hops.
 _MAX_BYPASS_HOPS = 10
 
 
@@ -88,7 +85,6 @@ async def _resolve_shortlink(status, link):
             target = await sync_to_async(bypass_shortener, current)
         except DirectDownloadLinkException as e:
             if current == link:
-                # Nothing was bypassed, so there is no partial result to show.
                 await edit_message(status, str(e))
                 return link, True
             await edit_message(
@@ -97,8 +93,6 @@ async def _resolve_shortlink(status, link):
             return current, True
 
         if target is None:
-            # The gateway knows no resolver for this link, so the chain ends
-            # here: with the URL before it, or with the input itself.
             if current == link:
                 return link, False
             await edit_message(
@@ -162,7 +156,7 @@ async def bypass_scrape_cmd(client, message):
     if done:
         return
 
-    probe_page = "1"  # only need pages_total; page 1 is cheapest and always valid
+    probe_page = "1"
     await edit_message(status, "Fetching thread info...")
     try:
         title, _, total_pages = await bypass_scrape(link, probe_page, keyword)

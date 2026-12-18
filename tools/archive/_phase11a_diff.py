@@ -44,11 +44,6 @@ PACER_NAME = f"{PKG}.flood_pacer"
 OLD_NAME = f"{PKG}._old_telegram_uploader"
 
 
-# --------------------------------------------------------------------------
-# the cage both versions are imported into
-# --------------------------------------------------------------------------
-
-
 class _Err(Exception):
     pass
 
@@ -227,11 +222,6 @@ pacer_mod = sys.modules[PACER_NAME]
 old_mod = _load_old()
 
 
-# --------------------------------------------------------------------------
-# the world one scenario runs in
-# --------------------------------------------------------------------------
-
-
 class FakeMessage:
     _next_id = 500
 
@@ -253,10 +243,6 @@ class FakeMessage:
     def __repr__(self):
         return f"Msg({self.id})"
 
-    # Both versions build their own messages, so the logs are only comparable
-    # if a message counts as the one the other version made in its place. The
-    # ids are handed out from a counter reset before each run, which means an
-    # extra or missing send still shows up as a mismatch.
     def __eq__(self, other):
         return isinstance(other, FakeMessage) and other.id == self.id
 
@@ -320,9 +306,6 @@ def _build(mod, scenario, log, sleeps):
         chat_thread_id=scenario.get("chat_thread_id"),
         cmd_text="/leech link",
         cmd_msg_id=99,
-        # Deep, not shallow: the dumps bookkeeping writes `last_sent_msg` back
-        # into these inner dicts, so a shared copy would hand the second
-        # version the first one's leftovers.
         clone_dump_chats={
             chat: dict(cfg)
             for chat, cfg in scenario.get("clone_dump_chats", {}).items()
@@ -341,8 +324,6 @@ def _build(mod, scenario, log, sleeps):
     uploader._thumb = None
     uploader._sent_msg = FakeMessage()
 
-    # Every module that can sleep reports into the same list, so the ordered
-    # sequence is comparable no matter which of them owns the wait.
     async def record(duration):
         sleeps.append(round(duration, 6))
 
@@ -361,11 +342,6 @@ def _snapshot_pace(uploader):
         holder._MAX_PACE,
         holder._CALM_FILES,
     )
-
-
-# --------------------------------------------------------------------------
-# the operations a scenario can script
-# --------------------------------------------------------------------------
 
 
 def _note_flood(uploader):
@@ -549,11 +525,6 @@ def run(mod, scenario):
     return outcome, tuple(log), tuple(sleeps), tuple(logged), state
 
 
-# --------------------------------------------------------------------------
-# scenarios
-# --------------------------------------------------------------------------
-
-
 def scenarios():
     yield from _pace_scenarios()
     yield from _guard_scenarios()
@@ -574,17 +545,14 @@ def _pace_scenarios():
         "pace_cap",
         {"ops": [("flood",)] * 20 + [("pace",)] * 3},
     )
-    # a flood right after the gap has decayed away starts over at 0.5
     yield (
         "pace_flood_after_decay",
         {"ops": [("flood",)] + [("pace",)] * 6 + [("flood",), ("pace",)]},
     )
-    # a long calm run crossing several decay steps
     yield (
         "pace_long_calm",
         {"ops": [("flood",)] * 4 + [("pace",)] * 30},
     )
-    # interleaved: every other file floods, so the gap should keep widening
     yield (
         "pace_alternating",
         {"ops": [("flood",), ("pace",), ("pace",)] * 5},
@@ -609,8 +577,6 @@ def _guard_scenarios():
         "guard_after_cancel_op",
         {"ops": [("guard", "a", 1), ("cancel",), ("guard", "b", 0)]},
     )
-    # a premium account's flood is a sibling class, not a subclass: catching
-    # only the ordinary one would miss it entirely
     yield (
         "guard_premium_flood",
         {"ops": [("guard", "send_message", 2, FloodPremiumWait)]},
@@ -623,7 +589,6 @@ def _guard_scenarios():
 
 def _real_call_site_scenarios():
     """The uploader's own guarded calls, driven through its real methods."""
-    # the four _msg_to_reply paths
     yield (
         "reply_dest_bot",
         {
@@ -709,7 +674,6 @@ def _real_call_site_scenarios():
     )
     yield "reply_plain_message", {"ops": [("msg_to_reply",)]}
 
-    # _get_message, the guarded lookup the album rebuilds itself from
     yield (
         "get_message_ok",
         {"answers": {"get_messages": ["MSG"]}, "ops": [("get_message",)]},
@@ -726,7 +690,6 @@ def _real_call_site_scenarios():
         {"cancelled_before": True, "ops": [("get_message",)]},
     )
 
-    # the clone dumps, where a guarded call runs once per configured chat
     dumps = {
         -100: {"last_sent_msg": None, "thread_id": 5},
         -200: {"last_sent_msg": 3, "thread_id": None},
@@ -766,7 +729,6 @@ def _real_call_site_scenarios():
         },
     )
 
-    # _send_group, whose guarded send decides whether the group counts as sent
     yield (
         "send_group_ok",
         {
@@ -793,8 +755,6 @@ def _per_file_sender_scenarios():
     """The path that deliberately does not retry in place."""
     for floods in (0, 1, 2):
         yield f"upload_file_{floods}_floods", {"ops": [("upload_file_flood", floods)]}
-    # a flood on a file, then the next file's gap: proves the two paths share
-    # the widened pace and nothing else
     yield (
         "upload_file_then_pace",
         {"ops": [("upload_file_flood", 1), ("pace",)]},
@@ -809,23 +769,9 @@ def _per_file_sender_scenarios():
     )
 
 
-# --------------------------------------------------------------------------
-# where the pacing is called from
-# --------------------------------------------------------------------------
-
-# The behavioural scenarios can prove the policy is unchanged, but not that
-# every call to it stayed in the method it was in: `_upload_one` walks a
-# directory and sends files, so it is not drivable here, and it owns the only
-# `pace()` call there is. Comparing the call sites in the source closes that
-# gap -- a moved or dropped call fails the gate even though no scenario reaches
-# it.
 _OLD_CALLS = {"_wait_flood": "guard", "_pace_next_file": "pace", "_note_flood": "flood"}
 _NEW_CALLS = {"guard": "guard", "pace": "pace", "note_flood": "flood"}
 
-# The one difference the check is allowed to see: the three pacing methods used
-# to be defined on the uploader, and `_wait_flood`'s own body called
-# `_note_flood`. Their bodies are what moved to `flood_pacer.py`, so the check
-# looks at callers only -- everything else in the mapping must match exactly.
 _MOVED_OUT = frozenset(_OLD_CALLS)
 
 
@@ -890,9 +836,6 @@ def check_call_sites():
             print(f"        old={old.get(name)}")
             print(f"        new={new.get(name)}")
     return False
-
-
-# --------------------------------------------------------------------------
 
 
 LABELS = ("outcome", "calls", "sleeps", "logs", "state")

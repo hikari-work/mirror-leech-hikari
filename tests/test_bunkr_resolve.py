@@ -73,8 +73,6 @@ class _Tracked:
     async def __aenter__(self):
         self._session.in_flight += 1
         self._session.peak = max(self._session.peak, self._session.in_flight)
-        # Yield so sibling resolves get a chance to overlap; without this the
-        # cap would look respected simply because nothing ever interleaved.
         await asyncio.sleep(0)
         return self._resp
 
@@ -102,9 +100,6 @@ def _no_sleep(monkeypatch, bunkr):
 
     monkeypatch.setattr(bunkr, "asleep", fake_sleep)
     return recorded
-
-
-# ── retry classification ────────────────────────────────────────────
 
 
 async def test_success_returns_triple(bunkr):
@@ -185,9 +180,6 @@ async def test_attempts_are_capped(bunkr):
     assert session.calls == bunkr.BUNKR_ATTEMPTS
 
 
-# ── backoff ─────────────────────────────────────────────────────────
-
-
 def test_backoff_grows_and_carries_jitter(bunkr):
     """An album resolves in lockstep, so a fixed sleep reschedules the burst."""
     first = {bunkr.bunkr_retry_delay(1) for _ in range(20)}
@@ -206,9 +198,6 @@ def test_backoff_honours_retry_after_and_its_cap(bunkr):
 
 def test_garbage_retry_after_falls_back_to_backoff(bunkr):
     assert 2 <= bunkr.bunkr_retry_delay(1, "soon") <= 3.5
-
-
-# ── bulk resolve ────────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -249,8 +238,6 @@ async def test_bulk_resolve_stays_under_the_cap(bunkr, pooled):
 
 
 async def test_bulk_resolve_keeps_order_and_marks_failures(bunkr, pooled):
-    # Second answer is a deleted file, so it fails without retrying and the
-    # queue stays aligned with the urls.
     session = pooled(
         _Resp(200, _ok("https://cdn.test/a?t=1", "a.mp4", 1)),
         _Resp(404, {"success": False, "error": "File not found"}),

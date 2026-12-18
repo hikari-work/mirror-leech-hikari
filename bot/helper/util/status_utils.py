@@ -118,11 +118,6 @@ async def get_specific_tasks(status, user_id):
         if user_id
         else list(task_dict.values())
     )
-    # One round trip per torrent task, all of them in flight together, and then
-    # every answer read back off the object that just fetched it. The statuses
-    # used to be gathered into a list of results that the loop below matched tasks
-    # against by searching that list, which was a scan per task to find something
-    # it already knew.
     await _refresh_torrent_statuses(tasks_to_check)
     result = []
     for tk in tasks_to_check:
@@ -235,11 +230,6 @@ async def get_readable_message(sid, is_user, page_no=1, status="All", page_step=
     page = tasks[start_position : STATUS_LIMIT + start_position]
 
     if status == "All":
-        # The "All" filter hands the dict over without reading a status off
-        # anything, so the page about to be rendered is the only part of it that
-        # has to be refreshed -- and it refreshes in flight, where asking each
-        # task for its status inside the loop below was one round trip after
-        # another. Every other status was refreshed by the filter itself.
         await _refresh_torrent_statuses(page)
 
     for index, task in enumerate(page, start=1):

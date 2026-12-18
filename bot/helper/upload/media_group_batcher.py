@@ -8,19 +8,12 @@ from typing import TYPE_CHECKING
 from pyrogram.types import InputMediaDocument, InputMediaPhoto, InputMediaVideo
 
 if TYPE_CHECKING:
-    # Annotation only. The three concrete classes above are what this module
-    # builds; their shared base is imported separately so the runtime import
-    # list stays the set of names actually used.
     from pyrogram.types import InputMedia
 
 LOGGER = getLogger(__name__)
 
-# Matches the stem of a split part, e.g. "movie.mkv" out of "movie.mkv.001"
-# or "movie.mkv.part2.rar". Parts sharing a stem are grouped into one album.
 SPLIT_NAME_RE = r".+(?=\.0*\d+$)|.+(?=\.part\d+\..+$)"
 
-# What telegram accepts in one media group, and therefore how many messages are
-# held back before the group is sent.
 GROUP_SIZE = 10
 
 
@@ -55,8 +48,6 @@ class MediaGroupBatcher:
 
     def __init__(self, sender):
         self._sender = sender
-        # Resolved once per task from the MEDIA_GROUP setting; with it off
-        # nothing is ever held back and every file stays its own message.
         self.enabled = False
         self._media_dict = {"videos": {}, "documents": {}}
         self._album_msgs = []
@@ -82,8 +73,6 @@ class MediaGroupBatcher:
             return None
         anchor = self._sender.anchor
         if anchor.photo or anchor.video:
-            # A photo named like a split part is left to the album: only videos
-            # and documents are ever grouped by stem.
             if self.enabled and anchor.video and re_match(SPLIT_NAME_RE, o_path):
                 return "videos"
             return None
@@ -100,9 +89,6 @@ class MediaGroupBatcher:
         """
         bucket = self.classify(o_path)
         if bucket == "videos":
-            # ``classify`` only answers "videos" for a name that matches, so this
-            # match is there; asking again keeps that local instead of threading
-            # it out of a function whose answer is just the bucket.
             if match := re_match(SPLIT_NAME_RE, o_path):
                 await self._queue("videos", match.group(0))
             return
@@ -150,8 +136,6 @@ class MediaGroupBatcher:
         )
         for slot, msg in zip(waiting, fetched):
             if isinstance(msg, BaseException):
-                # raised only after every fetch has settled, so none is left
-                # running behind the caller
                 raise msg
             slot[2] = msg
         return [slot[2] for slot in held]
@@ -181,7 +165,6 @@ class MediaGroupBatcher:
                     InputMediaVideo(media=msg.video.file_id, caption=msg.caption)
                 )
         if len(media) != len(msgs):
-            # telegram reclassified something on its way out, leave them alone
             LOGGER.info("Skipping album, not every message is a photo or video")
             return None
         return await self._ship(msgs, media)

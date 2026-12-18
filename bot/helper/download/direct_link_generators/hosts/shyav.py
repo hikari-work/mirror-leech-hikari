@@ -172,8 +172,6 @@ def shyav(url):
     if not episodes:
         raise DirectDownloadLinkException("ERROR: no video in this ShyAV page")
 
-    # One video: hand over the MP4 that came with the response, which is what
-    # was asked for and is fresher than a re-resolve.
     if len(episodes) == 1 and not episodes[0][0]:
         link = detail.get("video_url") or ""
         if not link.startswith("http"):

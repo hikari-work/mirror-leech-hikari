@@ -22,10 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BATCHER = ROOT / "bot/helper/mirror_leech_utils/upload_utils/media_group_batcher.py"
 UPLOADER = ROOT / "bot/helper/mirror_leech_utils/upload_utils/telegram_uploader.py"
 
-# (name, file, text to find, replacement). Each is one plausible way to get the
-# grouping subtly wrong while leaving code that still imports and runs.
 MUTANTS = [
-    # --- the policy constants ---
     ("group size lowered", BATCHER, "GROUP_SIZE = 10", "GROUP_SIZE = 9"),
     (
         "split pattern loses the part form",
@@ -33,7 +30,6 @@ MUTANTS = [
         r'SPLIT_NAME_RE = r".+(?=\.0*\d+$)|.+(?=\.part\d+\..+$)"',
         r'SPLIT_NAME_RE = r".+(?=\.0*\d+$)"',
     ),
-    # --- what goes into which pile ---
     (
         "cancellation no longer stops the classification",
         BATCHER,
@@ -120,7 +116,6 @@ MUTANTS = [
         '            return "documents"',
         "            return None",
     ),
-    # --- when a full pile goes out ---
     (
         "the album goes out one short",
         BATCHER,
@@ -161,7 +156,6 @@ MUTANTS = [
         """        else:
             pass""",
     ),
-    # --- the album ---
     (
         "the album is not cleared before it can fail",
         BATCHER,
@@ -204,7 +198,6 @@ MUTANTS = [
         """            elif msg.video:
                 pass""",
     ),
-    # --- the split groups ---
     (
         "a group of one is sent",
         BATCHER,
@@ -272,7 +265,6 @@ MUTANTS = [
         '            if key == "videos":',
         '            if key != "videos":',
     ),
-    # --- the hold the next file has to settle ---
     (
         "the hold is cleared before the flush can fail",
         BATCHER,
@@ -310,7 +302,6 @@ MUTANTS = [
         " for stem in bucket]",
         '        stems = list(self._media_dict["videos"])',
     ),
-    # --- what "still holding something back" means ---
     (
         "pending forgets the album",
         BATCHER,
@@ -323,7 +314,6 @@ MUTANTS = [
         "return self._holding or bool(self._album_msgs)",
         "return bool(self._album_msgs)",
     ),
-    # --- the send the batcher borrows ---
     (
         "the group is sent to the wrong reply target",
         BATCHER,
@@ -338,7 +328,6 @@ MUTANTS = [
         await self._sender.retire_group(msgs, sent)""",
         "        await self._sender.retire_group(msgs, sent)",
     ),
-    # --- the uploader's side of the seam ---
     (
         "the grouping switch is never read",
         UPLOADER,
@@ -391,7 +380,6 @@ MUTANTS = [
         self._sent_msg = await self._send_client.send_document(""",
         "        self._sent_msg = await self._send_client.send_document(",
     ),
-    # --- what the uploader does with a group that went out ---
     (
         "the replaced links are kept",
         UPLOADER,

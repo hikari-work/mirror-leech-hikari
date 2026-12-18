@@ -36,11 +36,6 @@ class _NotSet:
 NOT_SET = _NotSet()
 
 
-# --------------------------------------------------------------------------
-# value resolution — one function per rule the original actually used
-# --------------------------------------------------------------------------
-
-
 async def user_or_config_or_none(key, user_dict, user_id):
     """User value, else Config *if truthy*, else nothing. The common rule."""
     if user_dict.get(key, False):
@@ -98,11 +93,6 @@ async def thumb_exists(key, user_dict, user_id):
     return "Exists" if exists else "Not Exists"
 
 
-# --------------------------------------------------------------------------
-# option descriptors
-# --------------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class Field:
     """An option edited through its own submenu (`userset <id> menu <KEY>`)."""
@@ -150,11 +140,6 @@ class Menu:
     trailing: tuple[tuple[str, str], ...] = ()
     show_reset_all: bool = False
     options: dict = field(default_factory=dict)
-
-
-# --------------------------------------------------------------------------
-# the options themselves
-# --------------------------------------------------------------------------
 
 
 LEECH_OPTIONS = (
@@ -232,7 +217,6 @@ LEECH_OPTIONS = (
         "Hybrid Leech is <b>{value}</b>",
         on="Enabled",
         off="Disabled",
-        # "Hybride" / "HYBRID" casing is what users see today; kept verbatim.
         enable_label="Enable HYBRID Leech",
         disable_label="Disable Hybride Leech",
         premium=True,
@@ -345,11 +329,8 @@ MENUS = {
     ),
 }
 
-# The submenu's "Back" button returns to the leech screen for these keys.
 leech_options = [opt.key for opt in LEECH_OPTIONS if isinstance(opt, Field)]
 
-# Every option, regardless of which screen shows it — the submenu builder and the
-# callback handlers look options up by key alone.
 OPTIONS_BY_KEY = _by_key(LEECH_OPTIONS + MAIN_OPTIONS)
 
 

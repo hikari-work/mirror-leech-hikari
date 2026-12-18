@@ -26,18 +26,10 @@ from types import ModuleType, SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent.parent
 TARGET = "bot/helper/telegram/message_utils.py"
 CAGE = "_phase12_cage"
-# Nama harus setinggi aslinya: ``from ... import LOGGER`` berarti naik tiga
-# tingkat dari paket ``bot.helper.telegram``, jadi kandangnya pun butuh
-# ``kandang.bot.helper.telegram``.
 TOP = f"{CAGE}.bot"
 PKG = f"{TOP}.helper.telegram"
 NEW_NAME = f"{PKG}.message_utils"
 OLD_NAME = f"{PKG}._old_message_utils"
-
-
-# --------------------------------------------------------------------------
-# kandang: modul tiruan yang dibutuhkan kedua versi saat diimpor
-# --------------------------------------------------------------------------
 
 
 class FloodWait(Exception):
@@ -103,9 +95,6 @@ def _build_cage() -> None:
     )
     _module(f"{PKG}.flood", flood_seconds=lambda f: getattr(f, "value", 0))
 
-    # links_utils asli dimuat apa adanya: extract_urls adalah bagian dari
-    # perilaku baru, dan harness tidak boleh menguji salinan kedua yang bisa
-    # menyimpang dari yang dipakai produksi.
     _load(
         f"{TOP}.helper.util.links_utils",
         ROOT / "bot/helper/util/links_utils.py",
@@ -153,11 +142,6 @@ def _load_from_git(name: str) -> ModuleType:
     sys.modules[name] = module
     exec(compile(source, module.__file__, "exec"), module.__dict__)
     return module
-
-
-# --------------------------------------------------------------------------
-# klien dan pesan tiruan
-# --------------------------------------------------------------------------
 
 
 class Message:
@@ -249,11 +233,6 @@ def describe_parse(module, address: str) -> dict:
         "is_range": parsed.is_range,
         "count": parsed.count,
     }
-
-
-# --------------------------------------------------------------------------
-# skenario: tautan tunggal, dibandingkan HEAD vs working tree
-# --------------------------------------------------------------------------
 
 
 SINGLE_LINKS = [
@@ -373,10 +352,6 @@ Perbedaan yang disengaja, jadi tidak ikut dibandingkan dengan HEAD:
   tautan; sekarang "Wrong link format!", yang memang penyebabnya.
 """
 
-
-# --------------------------------------------------------------------------
-# skenario: rentang, diuji terhadap ekspektasi eksplisit
-# --------------------------------------------------------------------------
 
 CHAT = -1001234
 PREFIX = "https://t.me/c/1234/"
@@ -643,11 +618,6 @@ RANGE_LINKS = [
         },
     },
 ]
-
-
-# --------------------------------------------------------------------------
-# pembanding
-# --------------------------------------------------------------------------
 
 
 def _diff(label: str, old: dict, new: dict) -> list[str]:

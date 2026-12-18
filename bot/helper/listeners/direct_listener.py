@@ -9,8 +9,6 @@ from ... import LOGGER
 from ...core.torrent_manager import TorrentManager, aria2_name
 from ..util.bot_utils import sync_to_async
 
-# How many times one file is re-minted and re-fetched after the CDN answered its
-# dlink with Terabox's anti-bot JSON instead of the file.
 _GATE_RETRIES = 3
 _GATE_MAX_BYTES = 4096
 
@@ -49,26 +47,11 @@ class DirectListener:
         self._proc_bytes = 0
         self._failed = 0
         self.download_task = None
-        # gid -> last tellStatus result of each download currently running, so
-        # the progress aggregate and cancellation cover the whole parallel batch
-        # rather than whichever download was polled last.
         self._active: dict[str, dict] = {}
         self.name = self.listener.name
-        # Which host's resolver turns each entry's page URL into a signed CDN
-        # link, or "" when the entries already carry final links. Named rather
-        # than boolean because several hosts list lazily now, and each mints
-        # its links its own way -- see ``_resolve_entry``.
         self._lazy = lazy
-        # Path -> gid for every download aria2 is still running, filled only in
-        # resume mode -- see ``adopt_running``.
         self._live: dict[str, str] = {}
-        # Relative paths a previous run of this task already delivered, filled
-        # only in resume mode -- see ``adopt_running``.
         self._delivered: set[str] = set()
-        # Whether this run is picking a previous one back up. It widens what
-        # ``_download_one`` is allowed to skip: a complete file on disk is
-        # something to leave alone when resuming, and something to fetch when
-        # the same album is asked for a second time.
         self._resume = False
 
     @property
@@ -101,12 +84,6 @@ class DirectListener:
             for entry in download.get("files", []):
                 if path := entry.get("path", ""):
                     self._live[path] = gid
-        # And what the previous run had already *sent*. A streamed file is
-        # deleted the moment it goes out, so it is missing from disk for a
-        # reason that has nothing to do with a failed download, and fetching it
-        # again would send the user a second copy of something they have. The
-        # checkpoints are keyed by the path the file was fetched to, which is
-        # the coordinate this loop works in.
         self._delivered = {
             row["relpath"]
             for row in await database.get_uploaded_files(self.listener.mid)
@@ -114,9 +91,6 @@ class DirectListener:
 
     async def _download_one(self, content):
         """Download a single content entry. Returns file path on success, None on failure."""
-        # A per-entry options copy: the shared template must stay untouched
-        # because several entries download at once and would otherwise stomp on
-        # each other's dir/out.
         a2c_opt = dict(self._a2c_opt)
         if content["path"]:
             a2c_opt["dir"] = f"{self._path}/{content['path']}"
@@ -129,24 +103,12 @@ class DirectListener:
             a2c_opt["header"] = [*existing, *entry_headers]
         target = ospath.join(a2c_opt["dir"], filename)
         if gid := self._live.pop(target, ""):
-            # Already coming down: poll the download that is already running
-            # rather than adding a second one for the same file.
             LOGGER.info(f"Resuming aria2 download {filename} on gid {gid}")
             return await self._await_download(gid, target)
         if self._resume and ospath.relpath(target, self._path) in self._delivered:
-            # Sent by the run this one continues, and deleted straight after --
-            # which is what a stream does with every file it delivers, and is
-            # why the path is missing rather than merely incomplete. Its message
-            # is already in the report, read back from the same checkpoints.
             LOGGER.info(f"Already sent, skipping: {target}")
             return target
         if self._resume and await self._is_complete(target):
-            # Finished by the run this one is resuming, and still on disk
-            # because nothing swept it. Adding it again would only make aria2
-            # rename the good copy out of the way -- ``--allow-overwrite`` and
-            # ``--auto-file-renaming`` between them. Unless what it finished on
-            # was the anti-bot document: that is junk from a run that died before
-            # it could be looked at, and it falls through to a fetch.
             if not await _gate_left_by_a_finished_download(target):
                 LOGGER.info(f"Already downloaded, skipping: {target}")
                 return target
@@ -162,9 +124,6 @@ class DirectListener:
             file_path = await self._await_download(gid, target)
             if file_path is None:
                 return None
-            # A 200 carrying Terabox's anti-bot JSON: aria2 called it complete and
-            # the junk would be uploaded as the video. Drop it, re-mint and fetch
-            # again.
             if not await _gate_left_by_a_finished_download(file_path):
                 return file_path
             refreshed = None
@@ -179,8 +138,6 @@ class DirectListener:
                 self._failed += 1
                 LOGGER.error(f"Unable to download {filename}: terabox need verify")
                 return None
-            # Logged only once a re-mint happened, so the count never reads past
-            # its own total on the last attempt.
             LOGGER.warning(
                 f"Terabox: {filename} came back as the anti-bot gate; "
                 f"re-minted [{attempt + 1}/{_GATE_RETRIES}]"
@@ -243,9 +200,6 @@ class DirectListener:
         multiplies the throughput without tripping the account's rate limit.
         """
         total = len(contents)
-        # An album is hundreds of files and its links live long enough to be
-        # worth resolving together, a few at a time. The other lazy hosts mint
-        # expiring links, so theirs are resolved per file in the loop below.
         resolve_all = self._lazy == "bunkr"
         if resolve_all:
             contents = await self._resolve_all_bunkr(contents)
@@ -270,9 +224,6 @@ class DirectListener:
         await gather(*(run(content) for content in contents))
         if self.listener.is_cancelled:
             return
-        # Counted against the album, not against what survived resolving: the
-        # files dropped there are failures too, and comparing with the shrunken
-        # list reported a whole album of failures as a completed download.
         if self._failed == total:
             await self.listener.on_download_error("All files are failed to download!")
             return
@@ -312,8 +263,6 @@ class DirectListener:
                 await stream.submit(file_path)
         finally:
             self.download_task = None
-            # in a finally so a cancellation, or the SystemExit a progress hook
-            # can raise, still hands the uploader back what it was sent
             await stream.drain()
 
         if self.listener.is_cancelled:

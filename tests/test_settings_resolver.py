@@ -36,9 +36,6 @@ def _disk_room(monkeypatch):
     monkeypatch.setattr(sr, "disk_space_refusal", lambda: None)
 
 
-# ── fakes ───────────────────────────────────────────────────────────
-
-
 def _chat(chat_id=DEST, kind="CHANNEL", is_admin=True):
     return SimpleNamespace(
         id=chat_id, type=SimpleNamespace(name=kind), is_admin=is_admin
@@ -122,9 +119,6 @@ def dest(monkeypatch):
     return state
 
 
-# ── "the user has an opinion" beats the bot-wide default ────────────
-
-
 def test_a_user_setting_wins_over_the_bot_default():
     assert sr._setting_for({"K": "mine"}, "K", "global") == "mine"
 
@@ -146,9 +140,6 @@ def test_a_flag_the_user_never_touched_follows_the_bot():
     assert sr._is_enabled({}, "K", True) is True
 
 
-# ── name substitutions ──────────────────────────────────────────────
-
-
 def test_rename_rules_split_into_pairs():
     listener = Listener(name_sub="old/new | spaced out/x")
 
@@ -164,9 +155,6 @@ def test_no_rename_rules_stays_falsy():
     listener._resolve_name_substitutions()
 
     assert not listener.name_sub
-
-
-# ── ffmpeg presets ──────────────────────────────────────────────────
 
 
 def test_a_literal_ffmpeg_command_passes_straight_through():
@@ -220,9 +208,6 @@ def test_an_unknown_preset_name_resolves_to_nothing():
     assert listener.ffmpeg_cmds == []
 
 
-# ── the destination string the user typed ───────────────────────────
-
-
 @pytest.mark.parametrize(
     "typed, chat, thread",
     [
@@ -273,9 +258,6 @@ def test_hybrid_leech_needs_a_premium_user_session(monkeypatch):
     listener._normalize_up_dest()
 
     assert listener.hybrid_leech is False
-
-
-# ── the user session is an optimisation, never a requirement ────────
 
 
 async def test_a_destination_the_user_session_manages_keeps_it(dest):
@@ -332,9 +314,6 @@ async def test_a_user_session_short_of_privileges_is_downgraded(dest):
 
     assert listener.user_transmission is False
     assert listener.hybrid_leech is False
-
-
-# ── the bot is a requirement ────────────────────────────────────────
 
 
 async def test_a_destination_the_bot_manages_is_accepted(dest):
@@ -410,9 +389,6 @@ async def test_an_unanswered_reachability_probe_does_not_fail_the_task(dest):
     assert listener.user_transmission is True
 
 
-# ── which session, before the destination gets a say ────────────────
-
-
 async def test_bot_transmission_requested_turns_the_user_session_off(dest):
     listener = Listener(bot_trans=True)
     listener.user_dict = {"USER_TRANSMISSION": True, "HYBRID_LEECH": True}
@@ -453,9 +429,6 @@ async def test_the_bot_is_checked_when_hybrid_leech_needs_it(dest):
     assert listener.client in asked
 
 
-# ── splitting ───────────────────────────────────────────────────────
-
-
 def test_a_human_split_size_becomes_bytes():
     listener = Listener(split_size="1GB")
 
@@ -491,9 +464,6 @@ def test_a_premium_user_session_raises_the_ceiling(monkeypatch):
     assert listener.split_size == 3 * 1024**3
 
 
-# ── upload format ───────────────────────────────────────────────────
-
-
 def test_asking_for_media_rules_out_document():
     listener = Listener(as_med=True)
 
@@ -508,9 +478,6 @@ def test_asking_for_document_is_kept():
     listener._resolve_upload_format()
 
     assert listener.as_doc is True
-
-
-# ── clone dump chats ────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -530,7 +497,6 @@ def test_every_shape_of_dump_chat_is_indexed_by_chat_and_thread(configured, expe
 
     listener._resolve_clone_dump_chats()
 
-    # the keys are `(chat_id, thread_id)` pairs, which is the mapping itself
     assert dict(listener.clone_dump_chats.keys()) == expected
 
 
@@ -559,9 +525,6 @@ def test_no_dump_chats_configured_stays_an_empty_mapping():
     listener._resolve_clone_dump_chats()
 
     assert listener.clone_dump_chats == {}
-
-
-# ── a task bound for a bucket ───────────────────────────────────────
 
 
 class TestRemoteDestination:
@@ -628,9 +591,6 @@ class TestRemoteDestination:
 
         with pytest.raises(ValueError, match="'aws'"):
             listener._resolve_remote_destination()
-
-
-# ── thumbnails ──────────────────────────────────────────────────────
 
 
 class TestThumbnail:

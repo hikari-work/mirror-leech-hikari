@@ -179,8 +179,6 @@ def test_a_tweet_becomes_one_entry_per_media_item(social, monkeypatch):
         "https://video.twimg.com/1280x720/p.mp4",
         "https://pbs.twimg.com/media/a.jpg?name=orig",
     ]
-    # the container comes off the URL's path, and the signed query is not part
-    # of the extension
     assert [ospath.splitext(c["filename"])[1] for c in result["contents"]] == [
         ".mp4",
         ".jpg",

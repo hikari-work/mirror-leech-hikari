@@ -52,7 +52,6 @@ def test_identity_is_local_and_survives_for_later_commits(tmp_path, monkeypatch)
 
     assert (repo / "file.txt").read_text() == "from the remote\n"
 
-    # `_bot_push` commits in this same checkout without naming an identity.
     commit = _git("commit", "--allow-empty", "-qm", "botsettings", cwd=repo)
     assert commit.returncode == 0, commit.stderr
     author = _git("log", "-1", "--pretty=%an|%ae", cwd=repo)

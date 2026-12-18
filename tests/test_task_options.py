@@ -26,8 +26,6 @@ from bot.helper.util.task_args import (
 from bot.modules.leech import Leech
 from bot.modules.ytdlp import YtDlp
 
-# ``bot.modules`` re-exports the *handlers* under these names, so the modules
-# themselves are reached through the import system instead of an attribute.
 leech_module = import_module("bot.modules.leech")
 ytdlp_module = import_module("bot.modules.ytdlp")
 
@@ -48,9 +46,6 @@ def ytdl_args(*tokens):
 def state_of(*tokens, command="leech"):
     args = leech_args(*tokens) if command == "leech" else ytdl_args(*tokens)
     return opts.state_from(args, command)
-
-
-# ── the starting state ──────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -75,9 +70,6 @@ def test_typed_values_carry_into_the_state():
 
 def test_the_state_only_carries_the_flags_it_offers():
     assert set(state_of()) == set(opts.options_for("leech"))
-
-
-# ── toggling ────────────────────────────────────────────────────────
 
 
 def test_a_toggle_switches_both_ways():
@@ -135,9 +127,6 @@ def test_the_last_destination_pressed_is_the_one_that_holds():
     assert state["-tg"] is False
 
 
-# ── presets ─────────────────────────────────────────────────────────
-
-
 def test_pressing_a_preset_selects_it():
     state = state_of()
 
@@ -160,9 +149,6 @@ def test_pressing_the_selected_preset_again_gives_it_up():
     opts.select_preset(state, "movies")
 
     assert state["-c"] == ""
-
-
-# ── typed values ────────────────────────────────────────────────────
 
 
 def test_a_name_is_taken_as_typed():
@@ -225,9 +211,6 @@ def test_a_password_is_taken_as_typed(flag):
     assert state[flag] == "hunter2"
 
 
-# ── writing back ────────────────────────────────────────────────────
-
-
 def test_applying_the_state_writes_the_field_each_flag_names():
     args = leech_args()
     state = opts.state_from(args, "leech")
@@ -268,9 +251,6 @@ def test_every_offered_field_exists_on_the_args_it_writes_to(command, dataclass)
         assert hasattr(dataclass(), opts.OPTIONS[flag].field), flag
 
 
-# ── which flags each command offers ─────────────────────────────────
-
-
 def test_ytdl_is_not_offered_the_leech_only_flags():
     """``/ytdl`` has no extract step and no telegram stream upload."""
     offered = opts.options_for("ytdl")
@@ -303,9 +283,6 @@ def test_the_state_of_a_command_holds_only_its_own_flags():
 
     assert "-e" not in state
     assert "-ss" in state
-
-
-# ── rendering ───────────────────────────────────────────────────────
 
 
 def buttons_of(markup):
@@ -468,9 +445,6 @@ def test_the_link_is_shown_but_cannot_break_the_message():
     assert "&lt;b&gt;" in text
 
 
-# ── when there is no keyboard ───────────────────────────────────────
-
-
 class FakeListener:
     """The listener surface ``offers_keyboard`` and the exchange read."""
 
@@ -531,9 +505,6 @@ def test_a_command_from_a_chat_gets_no_keyboard():
     assert opts.offers_keyboard(listener, leech_args()) is False
 
 
-# ── the exchange ────────────────────────────────────────────────────
-
-
 class FakeMessage:
     def __init__(self, message_id=11):
         self.id = message_id
@@ -561,7 +532,6 @@ class Wire:
         self.deleted = []
         self.sent_event = Event()
         self.reply = None
-        # a value prompt that is still open while other buttons get pressed
         self.hold_reply = False
         self.reply_started = Event()
         self.reply_ready = Event()
@@ -828,7 +798,7 @@ async def test_pressing_a_password_flag_asks_for_one(wire, flag):
     await press_and_read(wire, "t:", flag)
 
     assert getattr(args, opts.OPTIONS[flag].field) == "hunter2"
-    asked = wire.edits[0][0]  # the prompt, before the reply was taken
+    asked = wire.edits[0][0]
     assert "password" in asked
     assert "hunter2" not in asked
     assert "hunter2" not in wire.edits[-1][0]
@@ -859,7 +829,6 @@ async def test_the_extract_button_switches_a_password_off(wire):
     await press(wire, "t:", "-e")
 
     assert args.extract is False
-    # one redraw for the press, and no prompt for a password it is not taking
     assert len(wire.edits) == 1
     await press(wire, "x")
     assert await task is False
@@ -995,7 +964,7 @@ async def test_a_second_value_press_reads_for_the_flag_it_asked_about(
 
     assert second is not first
     with pytest.raises(CancelledError):
-        await wait_for(first, 1)  # the superseded read is gone, not still waiting
+        await wait_for(first, 1)
     wire.reply_ready.set()
     await second
 
@@ -1055,7 +1024,7 @@ async def test_someone_else_cannot_press_the_buttons(wire):
 
     query = await press(wire, "go", presser_id=UID + 1)
 
-    assert query.answers[-1][1] is True  # shown as an alert
+    assert query.answers[-1][1] is True
     assert "not yours" in query.answers[-1][0]
     await close_unpressed(task)
 
@@ -1074,7 +1043,7 @@ async def test_data_this_handler_did_not_write_is_ignored(wire, data):
     await opts.task_options_callback(None, query)
 
     assert query.answers == [(None, False)]
-    assert opts.pending  # the keyboard is still open
+    assert opts.pending
     await close_unpressed(task)
 
 
@@ -1132,7 +1101,7 @@ async def test_a_value_that_arrives_after_start_does_not_reopen_the_keyboard(wir
     with pytest.raises(CancelledError):
         await wait_for(reading, 1)
 
-    assert args.name == ""  # the value never reached the args
+    assert args.name == ""
     assert "-n late" not in wire.edits[-1][0]
 
 
@@ -1157,9 +1126,6 @@ async def test_a_task_that_needs_no_keyboard_is_not_asked(monkeypatch):
     listener = FakeListener(is_rss=True)
 
     assert await opts.ask_options(listener, leech_args(), "leech") is True
-
-
-# ── the toggled options reach the real task ─────────────────────────
 
 
 def command_message(text=f"/leech {LINK}"):
@@ -1189,8 +1155,6 @@ def test_a_toggle_on_the_keyboard_moves_a_real_leech(monkeypatch):
     assert listener.destination == "s3"
     assert listener.stream_upload is False
 
-    # and back off again: a state that only ever turns things on would leave
-    # the task on the bucket with no way back
     opts.toggle(state, "-s3")
     opts.apply_state(state, args)
     listener.apply_options(args)
@@ -1260,7 +1224,7 @@ async def test_the_task_waits_for_the_keyboard(
     await listener.new_event()
 
     assert calls == ["asked"]
-    assert handed == [True]  # the flags the command carried, not the defaults
+    assert handed == [True]
 
 
 @pytest.mark.parametrize(

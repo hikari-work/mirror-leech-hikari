@@ -132,8 +132,6 @@ class FTPUploader:
     def __init__(self, listener: TaskListener, path: str) -> None:
         self._listener = listener
         self._path = path
-        # Where the remote keys are relative to, decided in ``upload`` -- the
-        # payload directory when there is one, the task directory otherwise.
         self._walk_root = path
         self._remote = remote_dir(listener)
         self._ftp: FTP | None = None
@@ -215,8 +213,6 @@ class FTPUploader:
         ftp.connect(Config.FTP_HOST, ftp_port(), timeout=_CONNECT_TIMEOUT)
         ftp.login(Config.FTP_USERNAME, Config.FTP_PASSWORD)
         if isinstance(ftp, FTP_TLS):
-            # Explicit TLS: the control channel is up, and ``PROT P`` is what
-            # puts the transfers on it as well.
             ftp.prot_p()
         self._ftp = ftp
         return ftp
@@ -291,21 +287,10 @@ class FTPUploader:
                         blocksize=_BLOCKSIZE,
                     )
                 except ssl.SSLError:
-                    # ``storbinary`` unwraps the data socket after the last
-                    # block, and a server that ends the transfer with a bare
-                    # TCP close makes that unwrap raise "EOF occurred in
-                    # violation of protocol" -- after the bytes were stored.
-                    # The reply to STOR is still unread, so drain it here;
-                    # a genuine mid-transfer failure answers 4xx/5xx and the
-                    # outer handler counts it.
                     ftp.voidresp()
         except _UploadCancelled:
-            # the listener knows; the caller stops walking the rest
             raise
         except Exception as err:
-            # Same contract as the bucket uploader: a refused or unreadable file
-            # is counted, and a dead connection fails the rest the same way --
-            # the outcome is reported once, from ``_finish``.
             LOGGER.error(f"FTP upload failed for {name}: {err}")
             self._error = str(err)
             self._corrupted += 1

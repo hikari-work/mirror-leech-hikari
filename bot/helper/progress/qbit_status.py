@@ -25,18 +25,10 @@ class QbittorrentStatus:
         self.queued = queued
         self.seeding = seeding
         self.listener = listener
-        # Every accessor below reads this unguarded, so ``update()`` has to have
-        # run first -- a precondition the status machinery already satisfies.
-        # Annotated to say so rather than to claim the None is unreachable: it
-        # is, if the very first ``get_download()`` fails and returns old_info.
         self._info: TorrentInfo = None  # pyrefly: ignore[bad-assignment]
         self.tool = "qbittorrent"
 
     async def update(self):
-        # Keep whatever we last had when the lookup fails. ``get_download``
-        # already answers ``old_info`` for that, so the only None this refuses is
-        # a first lookup that failed before there was anything to keep -- and
-        # then holding the None over is no worse than storing it.
         if info := await get_download(f"{self.listener.mid}", self._info):
             self._info = info
 

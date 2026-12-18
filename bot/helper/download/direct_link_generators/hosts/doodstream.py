@@ -38,10 +38,6 @@ DOODSTREAM_HOST = "playmogo.com"
 DOODSTREAM_ATTEMPTS = 3
 DOODSTREAM_MAX_RETRY_DELAY = 30
 
-# Every mirror DoodStream has answered on. All of them except playmogo.com
-# redirect there, so the gateway accepts any of them and falls back to the
-# canonical host for one it does not know. The retired aliases stay listed so
-# a link from one still reaches this handler instead of nothing.
 DOODSTREAM_DOMAINS = (
     "playmogo.com",
     "dood.watch",
@@ -69,9 +65,6 @@ DOODSTREAM_DOMAINS = (
     "d000d.com",
 )
 
-# "Come back later" statuses, and the throttling the gateway reports inside a
-# 200. Mirrors vidara's classification, which exists for the same reason: a
-# bulk resolves in lockstep, so a fixed retry only reschedules the burst.
 DOODSTREAM_RETRY_STATUSES = (408, 425, 429)
 DOODSTREAM_RATE_LIMIT_HINTS = (
     "rate limit",
@@ -80,7 +73,6 @@ DOODSTREAM_RATE_LIMIT_HINTS = (
     "slow down",
 )
 
-# (response, reason, retryable, retry_after)
 ScrapeAnswer = tuple[dict[str, Any] | None, str | None, bool, str | None]
 
 

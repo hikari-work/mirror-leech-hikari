@@ -27,7 +27,6 @@ async def cancel(_, message):
     msg = message_text(message).split()
     gid = msg[1] if len(msg) > 1 else ""
     if gid in multi_tags:
-        # a bulk's tag, not a task's gid; only its owner (or a sudo) may stop it
         if multi_tags[gid] != user_id and not await CustomFilters.is_sudo(message):
             await send_message(message, "Not Yours!")
             return

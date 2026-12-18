@@ -56,10 +56,6 @@ import bot  # noqa: E402
 from bot.core.config_manager import Config  # noqa: E402
 from bot.core.telegram_manager import TgClient  # noqa: E402
 
-# --------------------------------------------------------------------------
-# loading both versions
-# --------------------------------------------------------------------------
-
 
 def _load(source: str, modname: str) -> ModuleType:
     mod = ModuleType(modname)
@@ -101,11 +97,6 @@ def register(mod: ModuleType) -> list[tuple[object, int]]:
     return recorder.calls
 
 
-# --------------------------------------------------------------------------
-# structural description
-# --------------------------------------------------------------------------
-
-
 def describe_filter(flt) -> tuple:
     if flt is None:
         return ("none",)
@@ -126,8 +117,6 @@ def describe_filter(flt) -> tuple:
         )
     if name == "RegexFilter":
         return ("regex", flt.p.pattern, flt.p.flags)
-    # Custom filter built by `filters.create`: pin the underlying function, not
-    # just the generated class name.
     call = type(flt).__call__
     return ("custom", name, call.__module__, call.__qualname__)
 
@@ -141,10 +130,6 @@ def describe(handler, group: int) -> tuple:
         describe_filter(handler.filters),
     )
 
-
-# --------------------------------------------------------------------------
-# fake world for the dispatch replay
-# --------------------------------------------------------------------------
 
 OWNER_ID, SUDO_ID, AUTH_ID, STRANGER_ID = 1, 2, 3, 4
 CHAT_ID = 500
@@ -193,10 +178,6 @@ async def dispatch(calls, update, handler_type) -> str | None:
             return handler.callback.__qualname__
     return None
 
-
-# --------------------------------------------------------------------------
-# scenarios
-# --------------------------------------------------------------------------
 
 USERS = (
     ("owner", OWNER_ID),
@@ -292,11 +273,6 @@ def query_scenarios() -> list[tuple[str, CallbackQuery, type]]:
     return out
 
 
-# --------------------------------------------------------------------------
-# main
-# --------------------------------------------------------------------------
-
-
 def compare_structure(old_desc: list[tuple], new_desc: list[tuple]) -> list[str]:
     failures: list[str] = []
 
@@ -328,8 +304,6 @@ async def compare_dispatch(old_calls, new_calls) -> list[str]:
 
     for name, update, handler_type in scenarios:
         old_winner = await dispatch(old_calls, update, handler_type)
-        # Filters mutate the update (`message.command`, `update.matches`), so the
-        # second replay gets a freshly built one.
         fresh = (
             make_message(update.text, update.from_user.id)
             if isinstance(update, Message)

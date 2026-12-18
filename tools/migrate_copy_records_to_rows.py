@@ -54,8 +54,6 @@ def _write_rows(pg: Any, row: dict[str, Any]) -> tuple[int, int]:
             "at = EXCLUDED.at",
             (bot, cid, mid, row["user_id"], row["name"], row["at"]),
         )
-        # Delete children first so a re-run converges instead of duplicating;
-        # the delete cascades from copy_units into copy_unit_media.
         pg.execute(
             "DELETE FROM copy_units WHERE bot_id = %s AND cid = %s AND mid = %s",
             (bot, cid, mid),
@@ -122,7 +120,6 @@ def main(argv: Iterable[str] | None = None) -> int:
         units += n_units
         media += n_media
 
-    # Only after every row is written: the legacy table is now fully read.
     pg.execute("DROP TABLE IF EXISTS copy_records")
     print(
         f"Migrated {tasks} copy records into {units} unit rows and "

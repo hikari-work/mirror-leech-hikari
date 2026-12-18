@@ -68,8 +68,6 @@ FILENAMES = [
     "My Video Clip.mp4",
 ]
 
-# What a page holding only anchors would leave: the sort links in the header,
-# the parent entry, and nothing to download.
 EMPTY_LISTING = (
     "<html><body><h1>empty/</h1><table id=\"list\"><thead><tr><th>"
     '<a href="?C=N&O=A">File Name</a></th></tr></thead><tbody>'
@@ -147,9 +145,6 @@ def _token(username: str = USERNAME, password: str = PASSWORD) -> str:
     return b64encode(f"{username}:{password}".encode()).decode()
 
 
-# ── the handler ─────────────────────────────────────────────────────
-
-
 def test_listing_becomes_contents(seedbox, monkeypatch):
     session = _install(monkeypatch, seedbox, _Response(LISTING_HTML))
 
@@ -157,7 +152,6 @@ def test_listing_becomes_contents(seedbox, monkeypatch):
 
     assert details["title"] == "x-art"
     assert [c["filename"] for c in details["contents"]] == FILENAMES
-    # flat: a subdirectory would be a folder the task does not keep
     assert {c["path"] for c in details["contents"]} == {""}
     assert details["contents"][0]["url"] == f"{FOLDER_URL}capri_the_day_we_met_hd.wmv"
     assert all("Lea%20Guerlin" not in c["url"] for c in details["contents"])
@@ -228,9 +222,6 @@ def test_the_file_cap_truncates_and_says_so(seedbox, monkeypatch):
     assert any("SEEDBOX_MAX_FILES" in m for m in seedbox.LOGGER.messages)
 
 
-# ── a link that is already a file ───────────────────────────────────
-
-
 def test_a_file_on_the_host_is_downloaded_as_one(seedbox, monkeypatch):
     """The probe that decides whether to scrape runs unauthenticated, so every
     path on this host looks like a page until it is fetched properly. What
@@ -253,9 +244,6 @@ def test_a_file_on_the_host_is_downloaded_as_one(seedbox, monkeypatch):
     assert details["title"] == "carlie_angel_hd"
     assert details["total_size"] == 152242127
     assert details["header"] == f"Authorization: Basic {_token()}"
-
-
-# ── refusals ────────────────────────────────────────────────────────
 
 
 def test_missing_credentials_are_reported(seedbox, monkeypatch):
@@ -298,19 +286,14 @@ def test_a_dead_connection_is_reported(seedbox, monkeypatch):
     assert "no route to host" in str(excinfo.value)
 
 
-# ── predicate ───────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("url", "expected"),
     [
         (FOLDER_URL, True),
         (f"https://{HOST}/", True),
         (f"https://{HOST}", True),
-        # a host that merely ends in the configured one is a different host
         (f"https://{HOST}.evil.com/x-art/", False),
         (f"https://evil.com/{HOST}/x-art/", False),
-        # the parent domain is not the configured host either
         ("https://seedbox.vip/x-art/", False),
         ("https://example.com/", False),
         ("not-a-url", False),
@@ -358,19 +341,13 @@ def test_a_non_string_link_is_not_a_seedbox_link(seedbox):
     assert seedbox.is_seedbox_link(None) is False
 
 
-# ── the parts on their own ──────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("2 KiB", 2048),
         ("1.0 GiB", 1024**3),
         ("110.3 MiB", int(110.3 * 1024**2)),
-        # the decimal spelling of a binary bucket: the difference is 5% on a
-        # number that is only ever shown as progress
         ("1 MB", 1024**2),
-        # a directory's size, and the shapes that mean nothing
         ("-", 0),
         ("", 0),
         (None, 0),

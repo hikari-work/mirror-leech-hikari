@@ -33,23 +33,9 @@ def user_session() -> Client:
 
 class TgClient:
     _lock = Lock()
-    # Both clients are built during startup, before any handler can run.
-    #
-    # ``bot`` is annotated non-optional even though it really is None between
-    # import and ``start_bot()``: ``stop()`` leans on that to be callable on a
-    # bot that never started. The alternative -- ``Client | None`` -- would make
-    # every one of the ~90 reads after startup ask about a state none of them can
-    # observe, so the inaccuracy is kept to the one assignment below instead.
     bot: Client = None  # pyrefly: ignore[bad-assignment]
-    # ``user`` is a different case and is typed honestly: ``start_user()`` skips
-    # it entirely without a USER_SESSION_STRING and sets it back to None if the
-    # session fails to start, so reads really can find nothing here.
     user: Client | None = None
     NAME = ""
-    # The bot half of BOT_TOKEN, i.e. a str -- this was `= 0`, which made every
-    # use of it look like an int. Nothing does arithmetic on it: it is the
-    # pyrogram session name, a mongo `_id`, and a collection name (which
-    # `AsyncCollection.__getitem__` requires be a str).
     ID: str = ""
     IS_PREMIUM_USER = False
     MAX_SPLIT_SIZE = 2097152000
@@ -69,24 +55,10 @@ class TgClient:
             max_concurrent_transmissions=10,
             max_message_cache_size=15000,
             max_topic_cache_size=15000,
-            # A flood wait on a per-file send arrives from ``messages.SendMedia``,
-            # which telegram only answers *after* every byte of the file is
-            # already on its servers. Raising one instead of waiting it out costs
-            # the whole upload: ``TelegramUploader._upload_file`` retries by
-            # calling ``send_*`` again, which starts ``save_file`` from part zero
-            # and pushes up to 2 GiB a second time. Letting the session absorb
-            # the wait re-sends only the ``SendMedia`` request -- the uploaded
-            # file is still referenced by it -- so the bytes go up once.
-            #
-            # This was 0, so every wait was raised. Telegram asks for 3 or 4
-            # seconds almost every time; each of those re-uploaded a file, which
-            # earned another wait, which re-uploaded again. Flood waits per hour
-            # went 2, 8, 1, 5, 2, 2 and then 51 once the loop took hold.
             sleep_threshold=60,
             link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
         await cls.bot.start()
-        # A bot token always has a username; the `or ""` is for the annotation.
         cls.NAME = own_account(cls.bot).username or ""
 
     @classmethod
@@ -133,9 +105,6 @@ class TgClient:
     @classmethod
     async def reload(cls):
         async with cls._lock:
-            # The extra media sessions hold their own connections, which a
-            # restart does not go through. Dropped here so the first upload
-            # after it opens sessions that are actually connected.
             await fast_upload.discard(cls.bot)
             await cls.bot.restart()
             if cls.user:

@@ -63,9 +63,6 @@ def reapply(listener, *tokens):
     return listener
 
 
-# ── the flag beats the setting ──────────────────────────────────────
-
-
 @pytest.mark.parametrize("configured", ["tg", "s3"])
 def test_without_a_flag_the_configured_destination_stands(monkeypatch, configured):
     monkeypatch.setattr(Config, "UPLOAD_DESTINATION", configured)
@@ -104,9 +101,6 @@ def test_ytdlp_honours_the_same_flags(monkeypatch):
     monkeypatch.setattr(Config, "UPLOAD_DESTINATION", "tg")
 
     assert ytdlp("http://example.com/v", "-s3").destination == "s3"
-
-
-# ── a second pass can always take the flag back off ──────────────────
 
 
 def test_dropping_the_bucket_flag_returns_to_the_configured_destination(monkeypatch):
@@ -158,9 +152,6 @@ def test_a_second_pass_is_idempotent(monkeypatch):
     assert twice.as_doc == once.as_doc is True
 
 
-# ── the flags are booleans, not a value slot ────────────────────────
-
-
 @pytest.mark.parametrize(
     "parse, flag, attr",
     [
@@ -180,9 +171,6 @@ def test_neither_flag_leaves_a_link_alone():
 
     assert args.link == "http://example.com/a.mkv"
     assert args.is_tg is False
-
-
-# ── the options a bucket cannot honour ──────────────────────────────
 
 
 def test_stream_upload_alone_is_kept():
@@ -208,9 +196,6 @@ def test_screenshots_are_kept_for_telegram():
     assert leech("http://example.com/a.mkv", "-ss").screen_shots is True
 
 
-# ── the help screen ─────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize("help_dict", [LEECH_HELP_DICT, YT_HELP_DICT])
 def test_both_commands_document_the_destination_option(help_dict):
     """Both commands take the flags, so both have to say so."""
@@ -218,15 +203,11 @@ def test_both_commands_document_the_destination_option(help_dict):
 
     assert "-s3" in entry
     assert "-tg" in entry
-    # the options a bucket cannot honour are named where they are dropped
     assert "stream uploader" in entry or "-su" in entry
 
 
 def test_the_command_list_mentions_the_bucket():
     assert "-s3" in help_string
-
-
-# ── /mirror is FTP by definition ────────────────────────────────────
 
 
 def mirror(*tokens):

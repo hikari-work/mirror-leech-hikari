@@ -124,7 +124,6 @@ async def test_resolve_magnet_full_flow(alldebrid_module, monkeypatch):
 
     async def fake_get_status(magnet_id):
         state["poll_calls"] += 1
-        # First call: still downloading. Second call: ready.
         if state["poll_calls"] == 1:
             return {"statusCode": 1, "status": "Downloading", "seeders": 5}
         return {"statusCode": 4, "status": "Ready", "seeders": 5}
@@ -157,17 +156,15 @@ async def test_resolve_magnet_full_flow(alldebrid_module, monkeypatch):
     out = await alldebrid_module.alldebrid_resolve_magnet(
         "magnet:?xt=urn:btih:abc",
         progress_callback=progress,
-        poll_interval=0,  # zero sleep for test speed
+        poll_interval=0,
     )
     assert out["magnet_id"] == 999
     assert out["title"] == "movie.x264"
     assert out["total_size"] == 300
     assert len(out["contents"]) == 2
     assert out["contents"][0]["url"].startswith("https://cdn")
-    # Progress callback fires for both poll and unlock phases.
     phases = {snap.get("phase") for snap in progress_seen}
     assert "torrent" in phases
-    # Unlock progress events have unlock_done/unlock_total instead.
     assert any("unlock_done" in snap for snap in progress_seen)
 
 
@@ -197,7 +194,6 @@ async def test_resolve_magnet_error_status_deletes_magnet(
             poll_interval=0,
         )
     assert "AllDebrid" in str(exc_info.value)
-    # Cleanup ran even though the upload happened.
     assert deleted == [7]
 
 
@@ -212,7 +208,6 @@ async def test_resolve_magnet_respects_cancellation(
         return {"id": 11, "name": "x", "size": 1}
 
     async def fake_get_status(magnet_id):
-        # Trigger cancellation on the first poll.
         cancelled["value"] = True
         return {"statusCode": 1, "status": "Downloading", "seeders": 0}
 
@@ -233,9 +228,6 @@ async def test_resolve_magnet_respects_cancellation(
             is_cancelled=is_cancelled,
             poll_interval=0,
         )
-    # First check (before status) lets the loop into the body, status
-    # call flips the flag, the next iteration short-circuits with the
-    # cancellation message.
     assert "cancelled" in str(exc_info.value).lower()
     assert deleted == [11]
 

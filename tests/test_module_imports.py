@@ -28,8 +28,6 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 
-# `bot.__main__` is deliberately excluded: it calls `Config.load()` at import
-# time, which raises "BOT_TOKEN variable is missing!" without a real config.
 _SWEEP = """
 import importlib
 import pkgutil
@@ -53,7 +51,7 @@ for line in failures:
 def test_every_bot_module_imports(tmp_path):
     proc = subprocess.run(
         [sys.executable, "-c", _SWEEP],
-        cwd=tmp_path,  # keep the log.txt that `bot/__init__.py` opens out of the repo
+        cwd=tmp_path,
         env={"PYTHONPATH": str(_ROOT), "PATH": "/usr/bin:/bin"},
         capture_output=True,
         text=True,
@@ -105,7 +103,7 @@ def test_a_fatal_signal_leaves_a_traceback_in_crash_log(tmp_path):
             "import bot, faulthandler\n"
             "faulthandler._sigabrt()\n",
         ],
-        cwd=tmp_path,  # crash.log (and log.txt) are opened in the cwd
+        cwd=tmp_path,
         env={"PYTHONPATH": str(_ROOT), "PATH": "/usr/bin:/bin"},
         capture_output=True,
         text=True,
@@ -114,6 +112,5 @@ def test_a_fatal_signal_leaves_a_traceback_in_crash_log(tmp_path):
 
     assert proc.returncode == -signal.SIGABRT, proc.stderr
     dump = (tmp_path / "crash.log").read_text()
-    # The header alone would not prove the handler ran on this thread's stack.
     assert "Fatal Python error" in dump
     assert 'File "<string>"' in dump

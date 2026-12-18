@@ -78,14 +78,10 @@ _MAX_FILENAME_BYTES = 200
 _SHARE_HOSTS = frozenset({"mypikpak.com", "www.mypikpak.com"})
 _SHARE_SEGMENT = re_compile(r"^[A-Za-z0-9_-]+$")
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0, read=180.0, write=60.0, pool=10.0)
-# A gateway 5xx/429 is transient; share is read-only, so retrying it is safe.
 _SHARE_RETRY_STATUSES = frozenset({429, 502, 503, 504})
-# Restore calls are expensive and write to the account's drive, so only a
-# gateway answer that certainly did not finish is retried.
 _DOWNLOAD_RETRY_STATUSES = frozenset({429, 502, 504})
 _SHARE_ATTEMPTS = 3
 _MAX_RETRY_DELAY = 30.0
-# The gateway only copies text from the upstream error, so matching is textual.
 _STALE_HINTS = (
     "file_not_found",
     "not found",

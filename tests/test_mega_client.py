@@ -27,10 +27,6 @@ def mc():
     return module
 
 
-# ---------------------------------------------------------------------------
-# base64url helpers
-# ---------------------------------------------------------------------------
-
 def test_b64url_round_trip(mc):
     """Unpadded base64url: '+' and '/' replaced, no '=' padding."""
     raw = bytes([0xFF, 0xFE, 0x01, 0x00, 0xAB])
@@ -42,10 +38,6 @@ def test_b64url_round_trip(mc):
 def test_b64url_decodes_padded_input(mc):
     assert mc.b64url_decode("__4B") == mc.b64url_decode("__4B=")
 
-
-# ---------------------------------------------------------------------------
-# CTR crypto
-# ---------------------------------------------------------------------------
 
 def test_counter_at_tracks_block_index(mc):
     nonce = bytes(range(8))
@@ -81,10 +73,6 @@ def test_ctr_stream_matches_ctr_decrypt(mc):
     assert got == expected
 
 
-# ---------------------------------------------------------------------------
-# key_from_node
-# ---------------------------------------------------------------------------
-
 def test_key_from_node_folds_correctly(mc):
     """32-byte node key: bytes 0-15 XOR 16-31 = aes_key; bytes 16-23 = nonce."""
     raw = bytes(range(32, 64))
@@ -100,10 +88,6 @@ def test_key_from_node_rejects_short_key(mc):
         mc.key_from_node(node)
 
 
-# ---------------------------------------------------------------------------
-# _reconstruct_url
-# ---------------------------------------------------------------------------
-
 def test_reconstruct_url_encodes_hash(mc):
     """Gateway needs the '#' encoded so URL parsers don't strip the fragment."""
     url = mc._reconstruct_url("folder", "AbCd1234", "someKey_-")
@@ -111,10 +95,6 @@ def test_reconstruct_url_encodes_hash(mc):
     assert "%23" in url
     assert "AbCd1234" in url
 
-
-# ---------------------------------------------------------------------------
-# Gateway helpers (mocked aiohttp session)
-# ---------------------------------------------------------------------------
 
 class _Resp:
     def __init__(self, payload, status=200, headers=None):
@@ -145,7 +125,6 @@ class _Session:
         self.calls = []
 
     def get(self, url, params=None, **kwargs):
-        # url may be a yarl.URL or string
         query = dict(url.query) if hasattr(url, "query") else (params or {})
         self.calls.append({"url": str(url), "params": query})
         payload = self._q.pop(0) if len(self._q) > 1 else self._q[0]
@@ -160,8 +139,8 @@ class _Session:
 
 def _file_entry(handle="FH1", name="movie.mkv", path="", size=100,
                 aes_key=None, nonce=None, cdn_url=""):
-    aes_key = aes_key or "AAAAAAAAAAAAAAAAAAAAAA"  # 16B b64url
-    nonce = nonce or "AAAAAAAAAAA"  # 8B b64url
+    aes_key = aes_key or "AAAAAAAAAAAAAAAAAAAAAA"
+    nonce = nonce or "AAAAAAAAAAA"
     return {
         "handle": handle, "name": name, "path": path, "size": size,
         "aes_key": aes_key, "nonce": nonce, "meta_mac": "AAAAAAAA",
@@ -172,8 +151,6 @@ def _file_entry(handle="FH1", name="movie.mkv", path="", size=100,
 async def _no_sleep(s):
     pass
 
-
-# resolve_link — file
 
 async def test_resolve_link_file(mc, monkeypatch):
     monkeypatch.setattr(mc, "sleep", _no_sleep)
@@ -191,8 +168,6 @@ async def test_resolve_link_file(mc, monkeypatch):
     assert len(result["files"]) == 1
     assert "mega.nz/file/FH1" in session.calls[0]["params"]["url"]
 
-
-# resolve_link — folder
 
 async def test_resolve_link_folder(mc, monkeypatch):
     monkeypatch.setattr(mc, "sleep", _no_sleep)
@@ -218,8 +193,6 @@ async def test_resolve_link_folder(mc, monkeypatch):
     assert len(b_file["nonce"]) == 8
 
 
-# list_folder
-
 async def test_list_folder_returns_files(mc, monkeypatch):
     monkeypatch.setattr(mc, "sleep", _no_sleep)
     nodes = [
@@ -237,7 +210,6 @@ async def test_list_folder_returns_files(mc, monkeypatch):
     assert len(result["files"]) == 1
     assert result["files"][0]["name"] == "clip.mp4"
     assert result["files"][0]["size"] == 500
-    # Verify params
     p = session.calls[0]["params"]
     assert p["folder"] == "FOLDER1"
     assert p["key"] == "fKey"
@@ -251,12 +223,6 @@ async def test_list_folder_raises_when_no_files(mc, monkeypatch):
     with pytest.raises(ValueError, match="no downloadable"):
         await mc.list_folder(session, "F1", "k")
 
-
-# list_folder — in-share target filtering
-#
-# Shape of the share used below: ROOT holds VIDS and IMAGES side by side, and
-# VIDS holds a nested SEASON1. Only ROOT has a share key, so a link to VIDS is
-# served as the whole tree plus a target handle.
 
 def _share_body():
     return {
@@ -302,10 +268,7 @@ async def test_list_folder_target_keeps_only_that_subtree(mc, monkeypatch):
         _Session(_share_body()), "ROOT", "k", "VIDS", "folder"
     )
 
-    # IMAGES and the root-level file are siblings, not descendants — excluded.
     assert {f["handle"] for f in result["files"]} == {"V1", "V2"}
-    # Name and paths are re-rooted at the subfolder, so the task is named after
-    # it and nothing lands under a stray "VIDS/" directory.
     assert result["name"] == "VIDS"
     by_handle = {f["handle"]: f for f in result["files"]}
     assert by_handle["V1"]["path"] == ""
@@ -330,7 +293,6 @@ async def test_list_folder_target_file_returns_single_file(mc, monkeypatch):
     )
 
     assert [f["handle"] for f in result["files"]] == ["V2"]
-    # Empty path marks it as a single file, so it is not nested under a folder.
     assert result["files"][0]["path"] == ""
     assert result["name"] == "v2.mp4"
 
@@ -362,8 +324,6 @@ async def test_list_folder_target_survives_missing_folder_array(mc, monkeypatch)
     assert result["name"] == "VIDS"
 
 
-# file_cdn
-
 async def test_file_cdn_returns_url_and_size(mc, monkeypatch):
     monkeypatch.setattr(mc, "sleep", _no_sleep)
     body = {"success": True, "cdn_url": "https://g.mega.co.nz/dl/xyz",
@@ -388,8 +348,6 @@ async def test_file_cdn_raises_on_missing_url(mc, monkeypatch):
         await mc.file_cdn(session, "F", "FF")
 
 
-# Gateway error handling
-
 async def test_gateway_raises_on_success_false(mc, monkeypatch):
     monkeypatch.setattr(mc, "sleep", _no_sleep)
     body = {"success": False, "error": "link expired"}
@@ -397,8 +355,6 @@ async def test_gateway_raises_on_success_false(mc, monkeypatch):
     with pytest.raises(mc.MegaApiError, match="link expired"):
         await mc.resolve_link(session, "file", "H", "k")
 
-    # a dead link says the same thing on every attempt: asking again is only a
-    # slower way to fail
     assert len(session.calls) == 1
 
 
@@ -419,12 +375,6 @@ async def test_gateway_raises_on_http_error(mc, monkeypatch):
     with pytest.raises(mc.MegaApiError, match="HTTP 500"):
         await mc.resolve_link(_BadSession(), "file", "H", "k")
 
-
-# Rate limiting
-#
-# A bulk resolves many links at once, so the gateway answers some of them with
-# 429. Treating that as final is what reported perfectly good links as failures:
-# "come back later" has to mean later, not never.
 
 def _file_body(handle="FH1"):
     return {
@@ -494,8 +444,6 @@ async def test_retry_after_header_sets_the_wait(mc, monkeypatch):
 
     await mc.resolve_link(session, "file", "H", "k")
 
-    # the gateway's own hint, plus the jitter that keeps a bulk from coming
-    # back in lockstep
     assert len(slept) == 1
     assert 5 <= slept[0] <= 6.5
 
@@ -504,7 +452,5 @@ async def test_retry_delay_backs_off_and_stays_capped(mc):
     assert 2 <= mc._retry_delay(1) <= 3.5
     assert 4 <= mc._retry_delay(2) <= 5.5
     assert mc._retry_delay(20) <= mc._MAX_RETRY_DELAY + 1.5
-    # a garbage Retry-After must not crash the retry it was meant to schedule
     assert 2 <= mc._retry_delay(1, "soon") <= 3.5
     assert len({round(mc._retry_delay(1), 6) for _ in range(20)}) > 1
-

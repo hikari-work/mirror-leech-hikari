@@ -23,7 +23,6 @@ class _Listener(ml.MultiLinkMixin):
         self.multi = multi
         self.multi_tag = multi_tag
         self.user_id = 1
-        # ``run_multi`` returns early for a bulk child; this is a command.
         self.bulk_child = False
 
 
@@ -34,7 +33,6 @@ async def test_cleanup_keeps_a_tag_a_bulk_installed_while_it_slept(monkeypatch):
     monkeypatch.setattr(ml, "multi_batches", {})
 
     async def sleep_then_start_bulk(_seconds):
-        # exactly what ``_handle_bulk`` does during the wait
         listener.multi_tag = tag
         ml.multi_tags[tag] = listener.user_id
 

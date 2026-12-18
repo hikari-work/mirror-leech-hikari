@@ -23,8 +23,6 @@ import bot.helper.listeners.task_listener as tl
 import bot.helper.task.batch_tracker as bt
 from bot.helper.telegram.message_utils import file_link_line, rich_file_chunks
 
-# ── the helper ──────────────────────────────────────────────────────
-
 
 def test_a_plain_line_is_what_it_always_was():
     assert file_link_line(1, "https://t.me/c/1/2", "a.mkv") == (
@@ -49,9 +47,6 @@ def test_a_quote_in_a_name_cannot_close_the_attribute():
     assert "&#x27;" in file_link_line(3, "http://h/x", "it's.mkv")
 
 
-# ── the two callers ─────────────────────────────────────────────────
-
-
 class FakeTask:
     """Enough of a task for ``on_upload_complete`` to write its message."""
 
@@ -65,13 +60,11 @@ class FakeTask:
         self.tag = "@me"
         self.is_super_chat = False
         self.copy_units = []
-        # what streaming had to drop; a task that does not stream has none
         self.stream_notices = []
         self.seed = False
         self.dir = "/downloads/10032"
         self.message = SimpleNamespace(chat=SimpleNamespace(id=-100123))
         self.sent: list[str] = []
-        # a plain task: no bulk group to hand the result to
         self._batch = lambda: None
 
     async def clean(self):

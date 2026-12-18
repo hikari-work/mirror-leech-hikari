@@ -6,8 +6,6 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from ... import LOGGER
 
-# Prefix written ahead of every ciphertext so that a blob stored before
-# encryption was enabled can still be read back verbatim.
 _MAGIC = b"MLTB1:"
 
 KEY_VAR = "DB_ENCRYPTION_KEY"
@@ -63,7 +61,6 @@ class _Box:
 
     def decrypt(self, data: bytes) -> bytes:
         if not data.startswith(_MAGIC):
-            # Stored before encryption was turned on.
             return data
         self._load()
         if self._fernet is None:

@@ -149,8 +149,6 @@ def render_page(user_id: int, page: int) -> tuple[str, InlineKeyboardMarkup]:
             buttons.url_button(
                 "Torrent", str(item["url"]), style=ButtonStyle.PRIMARY
             )
-    # Two buttons per result row, then the navigation and Close rows: footer
-    # buttons each become their own row at ``f_cols=1`` (and land last).
     if state.page > 1:
         buttons.data_button(
             "Prev",
@@ -230,8 +228,6 @@ async def _show_page(
         )
         return False
     if token and token != state.page:
-        # Drawn for a page the state has left: the tap came from a stale render
-        # (an earlier edit, or a double tap). Nothing to redraw.
         return False
     text, buttons = render_page(user_id, page)
     await edit_message(message, text, buttons)
@@ -320,5 +316,4 @@ async def torrent_search_update(_, query: CallbackQuery) -> None:
             return
         await _send_magnet(query, message, user_id, index)
     else:
-        # "n" is the page counter, which exists to show the position only.
         await query.answer()

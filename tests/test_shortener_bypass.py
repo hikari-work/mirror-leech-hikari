@@ -40,8 +40,6 @@ def shortener(monkeypatch):
 
     exceptions_mod.DirectDownloadLinkException = DirectDownloadLinkException
 
-    # The real gateway helper lives in bot/helper/net and binds Config at
-    # import time; this stub package lets it load from disk.
     net_pkg = ModuleType("bot.helper.net")
     net_pkg.__path__ = [
         str(project_root / "bot" / "helper" / "net")
@@ -64,12 +62,9 @@ def shortener(monkeypatch):
     }.items():
         monkeypatch.setitem(sys.modules, name, mod)
 
-    # the real gateway helper binds Config at import time; drop any copy an
-    # earlier test left in sys.modules so it binds this fixture's stub
     sys.modules.pop("bot.helper.net.gateway", None)
     sys.modules.pop(_MODULE, None)
     module = importlib.import_module(_MODULE)
-    # Never actually sleep between retries.
     monkeypatch.setattr(module, "sleep", lambda _seconds: None)
     return module
 
@@ -112,8 +107,6 @@ def _mock_session(*responses):
 
 
 def test_unknown_link_answers_none_without_retry(shortener):
-    # The gateway's 400 is the only place a link is judged a shortlink or not:
-    # the bot asks, takes that answer, and holds no domain list of its own.
     mock_cls, session, _calls = _mock_session(
         (
             400,
@@ -144,8 +137,6 @@ def test_bicolink_success_returns_target(shortener):
 
 
 def test_bicolink_rate_limit_is_retried(shortener):
-    # The resolver's own walk sleeps ~10 s before the final POST, so its
-    # endpoint is the slow one; a rate limit is still worth another attempt.
     mock_cls, session, _calls = _mock_session(
         (429, {"success": False, "error": "rate limit exceeded"}),
         (200, {"success": True, "url": "https://example.com/target"}),
@@ -167,15 +158,11 @@ def test_paid4link_success_returns_target(shortener: ModuleType) -> None:
     assert result == "https://droplink.co/ftbVWC3"
     url, kwargs = calls[0]
     assert url == "https://api.piyann.my.id/api/v2/bypass"
-    # The gateway resolves every host, including subdomains, so the link is
-    # handed over untouched.
     assert kwargs["params"] == {"url": "https://go.paid4link.com/cF0S4"}
     assert session.get.call_count == 1
 
 
 def test_paid4link_rate_limit_is_retried(shortener: ModuleType) -> None:
-    # The resolver reads the SPF record and walks the origin, so its endpoint can
-    # be slow; a rate limit is still worth another attempt.
     mock_cls, session, _calls = _mock_session(
         (429, {"success": False, "error": "rate limit exceeded"}),
         (200, {"success": True, "url": "https://example.com/target"}),
@@ -239,8 +226,6 @@ def test_linkvertise_paste_without_url_reports_content(shortener):
 
 
 def test_linkvertise_dead_link_is_not_retried(shortener):
-    # The gateway reports a removed shortlink as HTTP 500; retrying that would
-    # only triple the wait before the same failure.
     mock_cls, session, _calls = _mock_session(
         (
             500,
@@ -310,7 +295,6 @@ def test_ouo_success_returns_target(shortener):
 
 
 def test_ouo_press_link_is_sent_unchanged(shortener):
-    # The gateway takes ouo.press itself, so there is no host to rewrite here.
     mock_cls, _session, calls = _mock_session(
         (200, {"success": True, "url": "https://example.com/target"})
     )
@@ -322,7 +306,6 @@ def test_ouo_press_link_is_sent_unchanged(shortener):
 
 
 def test_ouo_failure_is_named_and_clipped(shortener):
-    # ouo errors quote the fetched page back; the chat gets a one-line summary.
     mock_cls, session, _calls = _mock_session(
         (
             500,
@@ -359,8 +342,6 @@ def test_ouo_rate_limit_is_retried(shortener):
 
 
 def test_bypass_shortener_unknown_domain(shortener):
-    # No domain list here: the gateway's 400 comes back as None, and the caller
-    # falls through to the host handlers.
     mock_cls, _session, _calls = _mock_session(
         (400, {"success": False, "error": "URL is not a supported shortlink"})
     )

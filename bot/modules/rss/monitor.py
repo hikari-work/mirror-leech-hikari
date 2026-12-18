@@ -127,7 +127,7 @@ async def _ship_new_items(user, title, data, head: _Head, target) -> None:
     while True:
         try:
             await sleep(10)
-        except BaseException:  # cancellation is the expected way out
+        except BaseException:
             raise RssShutdownException("Rss Monitor Stopped!")
         try:
             entry = head.entries[feed_count]
