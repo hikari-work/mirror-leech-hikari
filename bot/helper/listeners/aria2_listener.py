@@ -8,6 +8,7 @@ from ...core.config_manager import Config
 from ...core.torrent_manager import TorrentManager, is_metadata, aria2_name
 from ..util.bot_utils import bt_selection_buttons
 from ..util.files_utils import clean_unwanted
+from ..util.links_utils import is_magnet
 from ..util.status_utils import get_task_by_gid
 from ..progress.aria2_status import Aria2Status
 from ..telegram.message_utils import (
@@ -161,7 +162,24 @@ async def _on_download_stopped(_, data):
     gid = data["params"][0]["gid"]
     await sleep(4)
     if task := await get_task_by_gid(gid):
-        await task.listener.on_download_error("Dead torrent!")
+        link = task.listener.link
+        magnet = link if isinstance(link, str) and is_magnet(link) else ""
+        if not magnet:
+            await task.listener.on_download_error("Dead torrent!")
+            return
+        try:
+            download = await TorrentManager.aria2_status(gid)
+        except (TimeoutError, ClientError, Exception) as e:
+            LOGGER.error(f"onDownloadStop: {e}")
+            download = {"gid": gid}
+        await TorrentManager.aria2_remove(download)
+        from ..download.pikpak_download import fallback_dead_torrent
+
+        failure = await fallback_dead_torrent(task.listener, magnet, gid)
+        if failure is not None:
+            await task.listener.on_download_error(
+                f"Dead torrent! PikPak fallback failed: {failure}"
+            )
 
 
 async def _on_download_error(api, data):

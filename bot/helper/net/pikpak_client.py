@@ -3,7 +3,10 @@
 Verified against the gateway source in ``/home/stefani/api-gate``
 (``src/pikpak/{handlers,models,scraper}.rs``):
 
-* Both routes are **GET** under ``/api/v1`` and take the gateway bearer token
+* The share and download routes are **GET** under ``/api/v1``; the task route
+  ``POST /api/v1/pikpak/task`` queues a cloud download and waits for its share
+  (the gateway allows 600 s, so this client's task read timeout is 660 s). All
+  three take the gateway bearer token
   (``Authorization: Bearer <GATEWAY_TOKEN>``). A missing/bad token answers 401
   ``{"success": false, "error": ...}``; 503 when ``AUTH_BEARER_TOKENS`` is unset.
 * ``GET /api/v1/pikpak/share?url=<share link>`` answers
@@ -45,7 +48,7 @@ Verified against the gateway source in ``/home/stefani/api-gate``
 from __future__ import annotations
 
 from asyncio import sleep
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from logging import getLogger
 from os import path as ospath
@@ -78,6 +81,7 @@ _MAX_FILENAME_BYTES = 200
 _SHARE_HOSTS = frozenset({"mypikpak.com", "www.mypikpak.com"})
 _SHARE_SEGMENT = re_compile(r"^[A-Za-z0-9_-]+$")
 _TIMEOUT = httpx.Timeout(300.0, connect=10.0, read=180.0, write=60.0, pool=10.0)
+_TASK_TIMEOUT = httpx.Timeout(660.0, connect=10.0)
 _SHARE_RETRY_STATUSES = frozenset({429, 502, 503, 504})
 _DOWNLOAD_RETRY_STATUSES = frozenset({429, 502, 504})
 _SHARE_ATTEMPTS = 3
@@ -131,6 +135,17 @@ class PikPakDownload:
     filename: str
     size: int
     expires_at: int
+
+
+@dataclass(frozen=True)
+class PikPakTask:
+    """One queued PikPak cloud-download task and the share it produced."""
+
+    task_id: str
+    file_id: str
+    filename: str
+    share_url: str
+    share_id: str
 
 
 def is_pikpak_link(url: str) -> bool:
@@ -408,15 +423,64 @@ class PikPakClient:
                 await sleep(delay)
         raise PikPakError(reason)
 
+    async def add_task(self, url: str) -> PikPakTask:
+        """Queue a PikPak cloud download and wait for the resulting share."""
+        if not url:
+            raise PikPakError("PikPak task needs a URL.")
+        data = await self._post_json(
+            "/api/v1/pikpak/task",
+            {"url": url},
+            "task",
+            timeout=_TASK_TIMEOUT,
+        )
+        share_url = str(data.get("share_url") or "")
+        if not share_url:
+            raise PikPakError("PikPak did not return a share link.")
+        share_id = str(data.get("share_id") or "")
+        if not share_id:
+            share_id = share_id_of(parse_share_link(share_url))
+        return PikPakTask(
+            task_id=str(data.get("task_id") or ""),
+            file_id=str(data.get("file_id") or ""),
+            filename=str(data.get("filename") or ""),
+            share_url=share_url,
+            share_id=share_id,
+        )
+
     async def _get_json(
         self, path: str, params: dict[str, str], action: str
     ) -> dict[str, Any]:
-        try:
-            response = await self._http.get(
+        return await self._request_json(
+            self._http.get(
                 gateway_url(path),
                 params=params,
                 headers=gateway_headers(),
-            )
+            ),
+            action,
+        )
+
+    async def _post_json(
+        self,
+        path: str,
+        payload: dict[str, str],
+        action: str,
+        timeout: httpx.Timeout,
+    ) -> dict[str, Any]:
+        return await self._request_json(
+            self._http.post(
+                gateway_url(path),
+                json=payload,
+                headers=gateway_headers(),
+                timeout=timeout,
+            ),
+            action,
+        )
+
+    async def _request_json(
+        self, request: Awaitable[httpx.Response], action: str
+    ) -> dict[str, Any]:
+        try:
+            response = await request
         except httpx.TimeoutException as exc:
             raise PikPakError(
                 "PikPak gateway timed out. Try again."
@@ -426,6 +490,9 @@ class PikPakClient:
             raise PikPakError(
                 "PikPak gateway could not be reached. Try again."
             ) from exc
+        return self._parse_body(response, action)
+
+    def _parse_body(self, response: httpx.Response, action: str) -> dict[str, Any]:
         body: dict[str, Any] = {}
         try:
             parsed = response.json()

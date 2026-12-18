@@ -25,11 +25,12 @@ from __future__ import annotations
 
 from asyncio import Lock, sleep
 from os import path as ospath
+from typing import Any
 
 from aiofiles.os import makedirs, remove
 from aiofiles.os import path as aiopath
 
-from ... import LOGGER
+from ... import LOGGER, non_queued_dl, queue_dict_lock, task_dict, task_dict_lock
 from ..net.pikpak_client import (
     PikPakClient,
     PikPakDownload,
@@ -38,6 +39,8 @@ from ..net.pikpak_client import (
     pikpak_proxy,
     sanitize_filename,
 )
+from ..progress.queue_status import QueueStatus
+from ..util.files_utils import clean_download
 from ..util.resolve_gate import resolve_gate
 from .multi_video_download import MultiVideoDownloadHelper
 
@@ -382,3 +385,37 @@ async def add_pikpak_download(listener, path: str) -> None:
     except Exception as exc:
         LOGGER.exception("PikPak: task failed unexpectedly")
         await listener.on_download_error(f"PikPak: {exc}")
+
+
+async def fallback_dead_torrent(
+    listener: Any, magnet: str, gid: str
+) -> str | None:
+    """Retry a dead torrent through a PikPak cloud task.
+
+    Returns the gateway failure, or ``None`` once the PikPak downloader owns
+    the task (including when it was cancelled during the wait).
+    """
+    async with task_dict_lock:
+        if listener.mid in task_dict:
+            task_dict[listener.mid] = QueueStatus(listener, gid, "dl")
+    client = PikPakClient()
+    try:
+        task = await client.add_task(magnet)
+    except PikPakError as exc:
+        LOGGER.warning(f"PikPak fallback for {listener.mid} failed: {exc}")
+        return str(exc)
+    finally:
+        await client.aclose()
+    if listener.is_cancelled:
+        return None
+    listener.link = {
+        "pikpak": {"url": task.share_url, "share_id": task.share_id}
+    }
+    listener.is_qbit = False
+    listener.is_torrent = False
+    listener.seed = False
+    async with queue_dict_lock:
+        non_queued_dl.discard(listener.mid)
+    await clean_download(listener.dir)
+    await add_pikpak_download(listener, f"{listener.dir}{listener.folder_name}")
+    return None

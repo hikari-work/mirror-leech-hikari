@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from time import time
 
@@ -17,6 +18,7 @@ from bot.helper.net.pikpak_client import (
     PikPakDownload,
     PikPakEntry,
     PikPakError,
+    PikPakTask,
     parse_share_link,
     sanitize_filename,
     share_id_of,
@@ -28,6 +30,7 @@ FOLDER_SHARE = (
     "AAAABp5IAAAAAAAAAAAADQaMo2_VOv"
 )
 API = "https://api.piyann.my.id"
+MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
 
 
 @pytest.fixture(autouse=True)
@@ -162,6 +165,80 @@ async def test_download_retries_one_gateway_timeout(monkeypatch):
 
     assert calls["n"] == 2
     assert info.filename == "clip.mp4"
+
+
+async def test_task_posts_magnet_and_reads_share(monkeypatch):
+    monkeypatch.setattr(Config, "GATEWAY_TOKEN", "test-token")
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "task_id": "task-1",
+                "file_id": "Vfile1",
+                "filename": "clip.mp4",
+                "share_url": "https://mypikpak.com/s/Vnew",
+                "share_id": "Vnew",
+                "error": "",
+            },
+        )
+
+    async with _client(handler) as client:
+        task = await client.add_task(MAGNET)
+
+    assert task == PikPakTask(
+        task_id="task-1",
+        file_id="Vfile1",
+        filename="clip.mp4",
+        share_url="https://mypikpak.com/s/Vnew",
+        share_id="Vnew",
+    )
+    request = seen[0]
+    assert request.method == "POST"
+    assert request.url.path == "/api/v1/pikpak/task"
+    assert json.loads(request.content) == {"url": MAGNET}
+    assert request.headers["authorization"] == "Bearer test-token"
+    assert request.extensions["timeout"]["read"] >= 660.0
+
+
+async def test_task_derives_missing_share_id_from_share_url(monkeypatch):
+    monkeypatch.setattr(Config, "GATEWAY_TOKEN", "")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "share_url": "https://mypikpak.com/s/Vderived",
+                "error": "",
+            },
+        )
+
+    async with _client(handler) as client:
+        task = await client.add_task(MAGNET)
+
+    assert task.share_id == "Vderived"
+
+
+async def test_task_failure_is_not_retried(monkeypatch):
+    monkeypatch.setattr(Config, "GATEWAY_TOKEN", "")
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            500, json={"success": False, "error": "cloud download failed"}
+        )
+
+    async with _client(handler) as client:
+        with pytest.raises(PikPakError) as caught:
+            await client.add_task(MAGNET)
+
+    assert "cloud download failed" in str(caught.value)
+    assert calls["n"] == 1
 
 
 async def test_password_error_is_explained_to_the_user(monkeypatch):

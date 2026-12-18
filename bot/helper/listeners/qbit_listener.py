@@ -1,6 +1,7 @@
 from aiofiles.os import remove, path as aiopath
 from asyncio import sleep, TimeoutError
 from time import time
+from typing import Any
 from aiohttp.client_exceptions import ClientError
 from aioqbt.exc import AQError
 
@@ -27,6 +28,27 @@ async def _remove_torrent(hash_, tag):
         if tag in qb_torrents:
             del qb_torrents[tag]
     await TorrentManager.qbittorrent.torrents.delete_tags([tag])
+
+
+@new_task
+async def _on_dead_torrent(tor: Any) -> None:
+    task = await get_task_by_gid(tor.hash[:12])
+    magnet = getattr(tor, "magnet_uri", "") or ""
+    if task is None or not magnet:
+        await _on_download_error("Dead Torrent!", tor)
+        return
+    async with qb_listener_lock:
+        qb_torrents.pop(tor.tags[0], None)
+    await _remove_torrent(tor.hash, tor.tags[0])
+    from ..download.pikpak_download import fallback_dead_torrent
+
+    failure = await fallback_dead_torrent(
+        task.listener, magnet, tor.hash[:12]
+    )
+    if failure is not None:
+        await task.listener.on_download_error(
+            f"Dead Torrent! PikPak fallback failed: {failure}"
+        )
 
 
 @new_task
@@ -117,7 +139,7 @@ async def _qb_listener():
                             and time() - qb_torrents[tag]["start_time"]
                             >= Config.TORRENT_TIMEOUT
                         ):
-                            await _on_download_error("Dead Torrent!", tor_info)
+                            await _on_dead_torrent(tor_info)
                         else:
                             await TorrentManager.qbittorrent.torrents.reannounce(
                                 [tor_info.hash]
@@ -142,7 +164,7 @@ async def _qb_listener():
                             and time() - qb_torrents[tag]["stalled_time"]
                             >= Config.TORRENT_TIMEOUT
                         ):
-                            await _on_download_error("Dead Torrent!", tor_info)
+                            await _on_dead_torrent(tor_info)
                         else:
                             await TorrentManager.qbittorrent.torrents.reannounce(
                                 [tor_info.hash]
