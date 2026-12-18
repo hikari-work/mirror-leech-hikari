@@ -32,6 +32,7 @@ from ..telegram.message_utils import chat_of, delete_message, rich_input
 from ..util.bot_utils import sync_to_async
 from ..util.files_utils import get_base_name, is_archive
 from ..util.media_utils import (
+    fit_telegram_photo,
     get_audio_thumbnail,
     get_document_type,
     get_media_info,
@@ -735,13 +736,18 @@ class TelegramUploader:
     async def _send_as_photo(self, cap_mono, attempt):
         if self._listener.is_cancelled:
             return False
-        self._sent_msg = await self._send_client.send_photo(
-            **self._reply_args(),
-            photo=self._up_path,
-            caption=cap_mono,
-            disable_notification=True,
-            progress=self._upload_progress,
-        )
+        photo, temp = await fit_telegram_photo(self._up_path)
+        try:
+            self._sent_msg = await self._send_client.send_photo(
+                **self._reply_args(),
+                photo=photo,
+                caption=cap_mono,
+                disable_notification=True,
+                progress=self._upload_progress,
+            )
+        finally:
+            if temp is not None:
+                await remove(temp)
         return True
 
     _SENDERS = {

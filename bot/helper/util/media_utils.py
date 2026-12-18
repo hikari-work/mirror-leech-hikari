@@ -1,4 +1,4 @@
-from PIL import Image
+from PIL import Image, ImageOps
 from aiofiles.os import remove, path as aiopath, makedirs, stat as aiostat
 from asyncio import (
     gather,
@@ -7,6 +7,7 @@ from asyncio import (
 from collections import OrderedDict
 from json import loads as json_loads
 from os import path as ospath
+from os import remove as os_remove
 from re import search as re_search, escape
 from time import time
 from typing import Literal
@@ -35,6 +36,72 @@ async def create_thumb(msg, _id=""):
 
 def ffconcat_escape(path):
     return path.replace("'", r"'\''")
+
+
+TELEGRAM_PHOTO_MAX_BYTES = 10 * 1024 * 1024
+TELEGRAM_PHOTO_MAX_DIMENSION_SUM = 10000
+TELEGRAM_PHOTO_MAX_ASPECT_RATIO = 20
+
+
+async def fit_telegram_photo(path: str) -> tuple[str, str | None]:
+    """Return (path_to_send, temp_path_or_None).
+
+    Telegram refuses send_photo above 10 MiB, width+height > 10000 or an
+    aspect ratio outside 1:20..20:1, and the uploader then falls back to
+    sending a document. A downscaled JPEG copy keeps it a photo; the caller
+    removes the temp file.
+    """
+    return await sync_to_async(_fit_telegram_photo, path)
+
+
+def _fit_telegram_photo(path: str) -> tuple[str, str | None]:
+    target = f"{path}.telegram.jpg"
+    try:
+        with Image.open(path) as img:
+            if getattr(img, "is_animated", False):
+                return path, None
+            w, h = img.size
+            if w <= 0 or h <= 0:
+                return path, None
+            if (
+                w / h > TELEGRAM_PHOTO_MAX_ASPECT_RATIO
+                or h / w > TELEGRAM_PHOTO_MAX_ASPECT_RATIO
+            ):
+                return path, None
+            if (
+                ospath.getsize(path) <= TELEGRAM_PHOTO_MAX_BYTES
+                and w + h <= TELEGRAM_PHOTO_MAX_DIMENSION_SUM
+            ):
+                return path, None
+            img = ImageOps.exif_transpose(img)
+            w, h = img.size
+            scale = min(1.0, TELEGRAM_PHOTO_MAX_DIMENSION_SUM / (w + h))
+            tw = max(1, int(w * scale))
+            th = max(1, int(h * scale))
+            img = img.resize((tw, th), Image.Resampling.LANCZOS)
+            if img.mode in ("RGBA", "LA") or (
+                img.mode == "P" and "transparency" in img.info
+            ):
+                rgba = img.convert("RGBA")
+                canvas = Image.new("RGB", rgba.size, (255, 255, 255))
+                canvas.paste(rgba, mask=rgba.split()[3])
+                img = canvas
+            else:
+                img = img.convert("RGB")
+            for quality in (85, 75, 65, 55, 45):
+                img.save(target, "JPEG", quality=quality)
+                if ospath.getsize(target) <= TELEGRAM_PHOTO_MAX_BYTES:
+                    return target, target
+        os_remove(target)
+        return path, None
+    except Exception as e:
+        LOGGER.warning(f"Photo fit failed for {path}: {e}")
+        try:
+            if ospath.exists(target):
+                os_remove(target)
+        except OSError:
+            pass
+        return path, None
 
 
 # Two questions get asked about nearly every file: get_document_type() wants

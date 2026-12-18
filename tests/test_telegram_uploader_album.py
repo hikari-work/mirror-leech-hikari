@@ -146,6 +146,7 @@ def uploader_module(monkeypatch):
             get_video_thumbnail=AsyncMock(return_value=None),
             get_audio_thumbnail=AsyncMock(return_value=None),
             get_multiple_frames_thumbnail=AsyncMock(return_value=None),
+            fit_telegram_photo=AsyncMock(side_effect=lambda path: (path, None)),
         ),
         "bot.helper.util.shutil_helper": _stub(
             "bot.helper.util.shutil_helper", rmtree=AsyncMock()

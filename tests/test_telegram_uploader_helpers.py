@@ -139,6 +139,7 @@ def uploader_module(monkeypatch):
             get_video_thumbnail=AsyncMock(return_value=None),
             get_audio_thumbnail=AsyncMock(return_value=None),
             get_multiple_frames_thumbnail=AsyncMock(return_value=None),
+            fit_telegram_photo=AsyncMock(side_effect=lambda path: (path, None)),
         ),
         "bot.helper.util.shutil_helper": _stub(
             "bot.helper.util.shutil_helper", rmtree=AsyncMock()
@@ -642,3 +643,50 @@ async def test_the_upload_placeholder_is_sent_as_a_rich_message(uploader_module)
     assert "text" not in kwargs
     assert kwargs["chat_id"] == -1001
     assert kwargs["message_thread_id"] == 7
+
+
+# --- _send_as_photo --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_as_photo_sends_the_fitted_copy_and_removes_it(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    temp = "/tmp/task/big.jpg.telegram.jpg"
+    monkeypatch.setattr(
+        uploader_module,
+        "fit_telegram_photo",
+        AsyncMock(return_value=(temp, temp)),
+    )
+    send_photo = AsyncMock(return_value=FakeMessage(kind="photo"))
+    uploader._listener.client = SimpleNamespace(send_photo=send_photo)
+    uploader_module.remove.reset_mock()
+
+    assert await uploader._send_as_photo("cap", uploader_module._Attempt(None)) is True
+
+    assert send_photo.await_args.kwargs["photo"] == temp
+    uploader_module.remove.assert_awaited_once_with(temp)
+
+
+@pytest.mark.asyncio
+async def test_send_as_photo_still_removes_the_copy_when_telegram_refuses(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    temp = "/tmp/task/big.jpg.telegram.jpg"
+    monkeypatch.setattr(
+        uploader_module,
+        "fit_telegram_photo",
+        AsyncMock(return_value=(temp, temp)),
+    )
+    send_photo = AsyncMock(
+        side_effect=uploader_module.BadRequest("PHOTO_INVALID_DIMENSIONS")
+    )
+    uploader._listener.client = SimpleNamespace(send_photo=send_photo)
+    uploader_module.remove.reset_mock()
+
+    with pytest.raises(uploader_module.BadRequest):
+        await uploader._send_as_photo("cap", uploader_module._Attempt(None))
+
+    uploader_module.remove.assert_awaited_once_with(temp)

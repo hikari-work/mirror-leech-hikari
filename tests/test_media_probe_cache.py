@@ -56,7 +56,11 @@ def media_utils(monkeypatch):
     )
 
     modules = {
-        "PIL": _stub("PIL", Image=SimpleNamespace(open=lambda *_a, **_k: None)),
+        "PIL": _stub(
+            "PIL",
+            Image=SimpleNamespace(open=lambda *_a, **_k: None),
+            ImageOps=SimpleNamespace(),
+        ),
         "aiofiles": _pkg("aiofiles"),
         "aiofiles.os": aiofiles_os,
         "bot": _stub(
