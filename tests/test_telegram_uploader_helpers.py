@@ -336,6 +336,19 @@ def _sender_names(uploader_module):
     )
 
 
+@pytest.mark.asyncio
+async def test_cancel_task_tells_the_listener_it_was_cancelled(uploader_module):
+    uploader = _make_uploader(uploader_module)
+    uploader._listener.name = "task"
+    uploader._listener.on_upload_error = AsyncMock()
+
+    await uploader.cancel_task()
+
+    uploader._listener.on_upload_error.assert_awaited_once_with(
+        "your upload has been stopped!", cancelled=True
+    )
+
+
 def test_sender_table_covers_all_four_kinds(uploader_module):
     assert _sender_names(uploader_module) == [
         "_send_as_audio",

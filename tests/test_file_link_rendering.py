@@ -21,7 +21,11 @@ import pytest
 
 import bot.helper.listeners.task_listener as tl
 import bot.helper.task.batch_tracker as bt
-from bot.helper.telegram.message_utils import file_link_line, rich_file_chunks
+from bot.helper.telegram.message_utils import (
+    file_link_line,
+    file_list_chunks,
+    rich_file_chunks,
+)
 
 
 def test_a_plain_line_is_what_it_always_was():
@@ -134,6 +138,18 @@ async def test_a_short_list_is_one_message(task):
     body = task.sent[0]
     assert "<blockquote" not in body
     assert "46. <a href='https://t.me/c/46'>FRISCA (46).jpg</a>" in body
+
+
+def test_a_list_entry_without_a_link_stays_plain_text():
+    chunks = file_list_chunks(
+        "<b>Already uploaded to Telegram:</b> 2 file(s)\n\n",
+        [("https://t.me/c/1/2", "a.mkv"), ("", "<b>b</b>.mkv")],
+    )
+
+    body = chunks[0]
+    assert "1. <a href='https://t.me/c/1/2'>a.mkv</a>" in body
+    assert "2. &lt;b&gt;b&lt;/b&gt;.mkv\n" in body
+    assert "<a href=''>" not in body
 
 
 def test_a_huge_list_splits_before_the_rich_limit():

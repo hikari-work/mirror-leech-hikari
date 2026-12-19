@@ -1,7 +1,7 @@
 from asyncio import Lock, sleep
 from os import path as ospath
 from time import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pyrogram.errors import FloodWait, FloodPremiumWait
 
@@ -80,9 +80,11 @@ class TelegramDownloadHelper:
             if self._id in GLOBAL_GID:
                 GLOBAL_GID.remove(self._id)
 
-    async def _on_download_error(self, error):
+    async def _on_download_error(
+        self, error: Any, *, cancelled: bool = False
+    ) -> None:
         await self._forget_gid()
-        await self._listener.on_download_error(error)
+        await self._listener.on_download_error(error, cancelled=cancelled)
 
     async def _on_download_complete(self):
         await self._listener.on_download_complete()
@@ -204,4 +206,4 @@ class TelegramDownloadHelper:
         LOGGER.info(
             f"Cancelling download on user request: name: {self._listener.name} id: {self._id}"
         )
-        await self._on_download_error("Stopped by user!")
+        await self._on_download_error("Stopped by user!", cancelled=True)

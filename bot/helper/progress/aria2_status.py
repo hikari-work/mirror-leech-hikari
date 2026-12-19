@@ -147,7 +147,8 @@ class Aria2Status:
         if self._download.get("seeder", "") == "true" and self.seeding:
             LOGGER.info(f"Cancelling Seed: {self.name()}")
             await self.listener.on_upload_error(
-                f"Seeding stopped with Ratio: {self.ratio()} and Time: {self.seeding_time()}"
+                f"Seeding stopped with Ratio: {self.ratio()} and Time: {self.seeding_time()}",
+                cancelled=True,
             )
         else:
             if self.queued:
@@ -156,4 +157,4 @@ class Aria2Status:
             else:
                 LOGGER.info(f"Cancelling Download: {self.name()}")
                 msg = "Stopped by user!"
-            await self.listener.on_download_error(msg)
+            await self.listener.on_download_error(msg, cancelled=True)

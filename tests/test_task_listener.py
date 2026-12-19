@@ -85,9 +85,13 @@ def task_listener(monkeypatch):
         def __init__(self):
             self.rm_active_task_calls = 0
             self.rm_uploaded_files_calls = 0
+            self.uploaded_files = []
 
         async def save_copy_record(self, *args):
             pass
+
+        async def get_uploaded_files(self, mid):
+            return self.uploaded_files
 
         async def rm_active_task(self, mid):
             self.rm_active_task_calls += 1
@@ -117,6 +121,12 @@ def task_listener(monkeypatch):
         chat_of=lambda message: types.SimpleNamespace(id=1),
         delete_message=_noop,
         delete_status=_noop,
+        file_list_chunks=lambda head, entries: [
+            head
+            + "".join(
+                f"{i}. {name} {link}\n" for i, (link, name) in enumerate(entries, 1)
+            )
+        ],
         rich_file_chunks=lambda head, files: [head],
         send_message=_noop,
         update_status_message=_noop,
@@ -201,3 +211,93 @@ async def test_failed_copy_record_save_still_delivers_summary(
     assert task_listener.database.rm_active_task_calls == 1
     assert task_listener.database.rm_uploaded_files_calls == 1
     assert any("save copy record" in msg for msg in task_listener.LOGGER.errors)
+
+
+def _error_listener(task_listener, monkeypatch, sent):
+    async def fake_send(message, chunk):
+        sent.append(chunk)
+
+    async def noop(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(task_listener, "send_message", fake_send)
+    monkeypatch.setattr(task_listener, "sleep", noop)
+
+    class _Listener(task_listener.TaskListener):
+        def _batch(self):
+            return None
+
+        async def clean(self):
+            pass
+
+    listener = _Listener()
+    listener.message = types.SimpleNamespace(id=42, link="https://t.me/c/1/2")
+    listener.is_super_chat = False
+    listener.user_id = 1
+    listener.tag = ""
+    listener.mid = 42
+    listener.dir = ""
+    listener.up_dir = ""
+    listener.thumb = ""
+    listener.stream_notices = []
+    listener.name = "task"
+    listener.size = 0
+    return listener
+
+
+async def test_a_cancelled_upload_lists_what_already_reached_telegram(
+    task_listener, monkeypatch
+):
+    sent = []
+    listener = _error_listener(task_listener, monkeypatch, sent)
+    task_listener.database.uploaded_files = [
+        {"relpath": "t/a.mkv", "link": "https://t.me/c/1/2", "label": "a.mkv"},
+        {"relpath": "t/b.mkv", "link": "", "label": "b.mkv"},
+    ]
+
+    await listener.on_upload_error("your upload has been stopped!", cancelled=True)
+
+    assert len(sent) == 2
+    assert "your upload has been stopped!" in sent[0]
+    assert "Already uploaded to Telegram" in sent[1]
+    assert "a.mkv" in sent[1]
+    assert "b.mkv" in sent[1]
+    assert "https://t.me/c/1/2" in sent[1]
+    assert task_listener.database.rm_uploaded_files_calls == 1
+
+
+async def test_an_ordinary_upload_error_sends_no_uploaded_list(
+    task_listener, monkeypatch
+):
+    sent = []
+    listener = _error_listener(task_listener, monkeypatch, sent)
+    task_listener.database.uploaded_files = [
+        {"relpath": "t/a.mkv", "link": "https://t.me/c/1/2", "label": "a.mkv"},
+    ]
+
+    await listener.on_upload_error("upload failed")
+
+    assert len(sent) == 1
+    assert "Already uploaded to Telegram" not in sent[0]
+    assert task_listener.database.rm_uploaded_files_calls == 1
+
+
+async def test_a_listing_failure_does_not_block_cancelled_teardown(
+    task_listener, monkeypatch
+):
+    sent = []
+    listener = _error_listener(task_listener, monkeypatch, sent)
+
+    async def boom(mid):
+        raise RuntimeError("db is gone")
+
+    monkeypatch.setattr(task_listener.database, "get_uploaded_files", boom)
+
+    await listener.on_upload_error("your upload has been stopped!", cancelled=True)
+
+    assert len(sent) == 1
+    assert task_listener.database.rm_uploaded_files_calls == 1
+    assert any(
+        "Unable to list uploaded files" in msg
+        for msg in task_listener.LOGGER.errors
+    )

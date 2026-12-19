@@ -34,6 +34,7 @@ from ..telegram.message_utils import (
     chat_of,
     delete_message,
     delete_status,
+    file_list_chunks,
     rich_file_chunks,
     send_message,
     update_status_message,
@@ -554,7 +555,9 @@ class TaskListener(TaskConfig):
         await start_from_queued()
         schedule_restart_if_idle()
 
-    async def on_download_error(self, error, button=None):
+    async def on_download_error(
+        self, error: Any, button: Any = None, *, cancelled: bool = False
+    ) -> None:
         async with task_dict_lock:
             if self.mid in task_dict:
                 del task_dict[self.mid]
@@ -599,9 +602,11 @@ class TaskListener(TaskConfig):
                 self.message, f"{self.tag} Download: {escape(str(error))}", button
             )
 
-        await self._teardown_after_error(count)
+        await self._teardown_after_error(count, cancelled=cancelled)
 
-    async def _teardown_after_error(self, count):
+    async def _teardown_after_error(
+        self, count: int, *, cancelled: bool = False
+    ) -> None:
         """Give the task's slots back and wipe what it left on disk.
 
         Reached from both error paths: a download that never finished and an
@@ -611,6 +616,11 @@ class TaskListener(TaskConfig):
         after this one was removed, which decides whether the status message is
         torn down or merely refreshed.
         """
+        if cancelled:
+            try:
+                await self._send_uploaded_files()
+            except Exception as e:
+                LOGGER.error(f"Unable to list uploaded files for {self.mid}: {e}")
         await database.rm_active_task(self.mid)
         await database.rm_uploaded_files(self.mid)
 
@@ -648,7 +658,24 @@ class TaskListener(TaskConfig):
             await remove(self.thumb)
         schedule_restart_if_idle()
 
-    async def on_upload_error(self, error, silent=False):
+    async def _send_uploaded_files(self) -> None:
+        """Tell the user which files already reached Telegram before cancelling."""
+        rows = await database.get_uploaded_files(self.mid)
+        if not rows:
+            return
+        head = f"<b>Already uploaded to Telegram:</b> {len(rows)} file(s)\n\n"
+        entries = [
+            (row.get("link") or "", row.get("label") or row.get("relpath", ""))
+            for row in rows
+        ]
+        for index, chunk in enumerate(file_list_chunks(head, entries)):
+            if index:
+                await sleep(1)
+            await send_message(self.message, chunk)
+
+    async def on_upload_error(
+        self, error: Any, silent: bool = False, *, cancelled: bool = False
+    ) -> None:
         async with task_dict_lock:
             if self.mid in task_dict:
                 del task_dict[self.mid]
@@ -660,7 +687,7 @@ class TaskListener(TaskConfig):
             else:
                 await send_message(self.message, f"{self.tag} {escape(str(error))}")
 
-        await self._teardown_after_error(count)
+        await self._teardown_after_error(count, cancelled=cancelled)
 
 
 def _telegram_upload_status(listener, obj, gid) -> TelegramStatus:

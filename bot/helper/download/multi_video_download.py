@@ -102,4 +102,4 @@ class MultiVideoDownloadHelper:
     async def cancel_task(self):
         self._listener.is_cancelled = True
         LOGGER.info(f"Cancelling Download: {self._listener.name}")
-        await self._listener.on_download_error("Stopped by User!")
+        await self._listener.on_download_error("Stopped by User!", cancelled=True)

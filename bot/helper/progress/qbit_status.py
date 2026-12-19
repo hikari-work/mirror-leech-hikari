@@ -132,7 +132,7 @@ class QbittorrentStatus:
                 msg = "Stopped by user!"
             await sleep(0.3)
             await gather(
-                self.listener.on_download_error(msg),
+                self.listener.on_download_error(msg, cancelled=True),
                 TorrentManager.qbittorrent.torrents.delete([self._info.hash], True),
                 TorrentManager.qbittorrent.torrents.delete_tags(
                     tags=[self._info.tags[0]]

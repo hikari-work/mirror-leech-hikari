@@ -109,4 +109,6 @@ class SubprocStatus(BaseStatus):
                 self.listener.subproc.kill()
             except Exception:
                 pass
-        await self.listener.on_upload_error(f"{self._cstatus} stopped by user!")
+        await self.listener.on_upload_error(
+            f"{self._cstatus} stopped by user!", cancelled=True
+        )

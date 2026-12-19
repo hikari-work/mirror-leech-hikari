@@ -102,20 +102,23 @@ UTF-8 bytes overcounts -- a character is never fewer bytes than code units --
 so a chunk that fits this budget is never refused for being too long.
 """
 
-def rich_file_chunks(head: str, files: dict[str, str]) -> list[str]:
+def file_list_chunks(head: str, entries: Sequence[tuple[str, str]]) -> list[str]:
     """Split *head* followed by the numbered file list into rich message texts.
 
-    A rich message holds 32768 characters where a plain one held 4096, so a
-    summary that used to take a dozen messages now usually takes one. The list
-    is left unquoted: a quote block collapses to a single line in the chat
-    preview, which hides the counters the summary exists to show.
+    Each entry is ``(link, name)``. A non-empty *link* renders as a clickable
+    line; an empty one stays plain text, so an entry without a link never
+    becomes ``<a href=''>``.
     """
     chunks: list[str] = []
     msg = head
     listed = ""
     budget = len(head.encode())
-    for index, (link, name) in enumerate(files.items(), start=1):
-        line = file_link_line(index, link, name)
+    for index, (link, name) in enumerate(entries, start=1):
+        line = (
+            file_link_line(index, link, name)
+            if link
+            else f"{index}. {html.escape(name)}\n"
+        )
         line_size = len(line.encode())
         if listed and budget + line_size > RICH_TEXT_LIMIT:
             chunks.append(msg + listed)
@@ -129,6 +132,17 @@ def rich_file_chunks(head: str, files: dict[str, str]) -> list[str]:
     elif not chunks:
         chunks.append(head)
     return chunks
+
+
+def rich_file_chunks(head: str, files: dict[str, str]) -> list[str]:
+    """Split *head* followed by the numbered file list into rich message texts.
+
+    A rich message holds 32768 characters where a plain one held 4096, so a
+    summary that used to take a dozen messages now usually takes one. The list
+    is left unquoted: a quote block collapses to a single line in the chat
+    preview, which hides the counters the summary exists to show.
+    """
+    return file_list_chunks(head, list(files.items()))
 
 
 def rich_html(text: str) -> str:

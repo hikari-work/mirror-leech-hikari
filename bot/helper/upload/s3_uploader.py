@@ -335,4 +335,6 @@ class S3Uploader:
         """
         self._listener.is_cancelled = True
         LOGGER.info(f"Cancelling Upload: {self._listener.name}")
-        await self._listener.on_upload_error("your upload has been stopped!")
+        await self._listener.on_upload_error(
+            "your upload has been stopped!", cancelled=True
+        )

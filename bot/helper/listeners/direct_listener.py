@@ -342,7 +342,9 @@ class DirectListener:
     async def cancel_task(self):
         self.listener.is_cancelled = True
         LOGGER.info(f"Cancelling Download: {self.listener.name}")
-        await self.listener.on_download_error("Download Cancelled by User!")
+        await self.listener.on_download_error(
+            "Download Cancelled by User!", cancelled=True
+        )
         for download in list(self._active.values()):
             await TorrentManager.aria2_remove(download)
         self._active.clear()
