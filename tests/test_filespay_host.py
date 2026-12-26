@@ -317,10 +317,13 @@ def test_request_exception_is_retried(
     filespay: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _calls(filespay, monkeypatch, OSError("boom"), _Resp(_body()))
+    delays: list[float] = []
+    monkeypatch.setattr(filespay, "sleep", delays.append)
 
     filespay.filespay(LINK)
 
     assert len(session.calls) == 2
+    assert len(delays) == 1
 
 
 def test_retry_delay_caps_retry_after_and_backs_off(filespay: ModuleType) -> None:
