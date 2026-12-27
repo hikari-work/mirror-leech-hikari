@@ -259,6 +259,10 @@ EXPECTED.update({
     "filespay.cc": "filespay",
     "fpsite.lat": "filespay",
 })
+EXPECTED.update({
+    "akirabox.to": "akirabox",
+    "akirabox.com": "akirabox",
+})
 
 DEAD_DOMAINS = [
     "anonfiles.com",
@@ -446,6 +450,7 @@ CHAIN_ORDER.append("instagram_post")
 CHAIN_ORDER.append("tiktok_post")
 CHAIN_ORDER.append("filester")
 CHAIN_ORDER.append("filespay")
+CHAIN_ORDER.append("akirabox")
 
 
 def test_dispatch_order_matches_the_old_chain(dlg):

@@ -12,6 +12,7 @@ branches that now live in different modules and interleave across them.
 """
 
 from . import (
+    akirabox,  # noqa: F401
     bunkr,  # noqa: F401
     cloud,  # noqa: F401
     doodstream,  # noqa: F401
