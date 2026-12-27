@@ -63,6 +63,7 @@ DOODSTREAM_DOMAINS = (
     "ds2video.com",
     "do0od.com",
     "d000d.com",
+    "my3cloud.com",
 )
 
 DOODSTREAM_RETRY_STATUSES = (408, 425, 429)

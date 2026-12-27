@@ -187,6 +187,7 @@ EXPECTED: dict[str, str] = {
     "ds2video.com": "doodstream",
     "do0od.com": "doodstream",
     "d000d.com": "doodstream",
+    "my3cloud.com": "doodstream",
     "streamtape.com": "streamtape",
     "streamtape.cc": "streamtape",
     "streamtape.net": "streamtape",
