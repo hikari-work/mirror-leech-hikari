@@ -325,3 +325,22 @@ async def test_shortlink_answer_shows_source_destination_and_duration(
         "https://mega.nz/file/abc#key\n\n"
         "<b>Duration:</b> 17s"
     )
+
+async def test_plain_non_semprot_link_is_answered_with_itself(bypass_cmd, monkeypatch):
+    module, stubs = bypass_cmd
+    ticks = iter([100.0, 105.0])
+    monkeypatch.setattr(module, "monotonic", lambda: next(ticks), raising=False)
+
+    await module.bypass_scrape_cmd(
+        MagicMock(),
+        _message("/bypass https://mega.nz/file/abc#key"),
+    )
+
+    stubs.bypass_scrape.assert_not_awaited()
+    assert _shown(stubs.edit_message)[-1] == (
+        "<b>Source:</b>\n"
+        "https://mega.nz/file/abc#key\n\n"
+        "<b>Destination:</b>\n"
+        "https://mega.nz/file/abc#key\n\n"
+        "<b>Duration:</b> 5s"
+    )

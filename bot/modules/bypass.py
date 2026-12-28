@@ -67,12 +67,14 @@ async def _resolve_shortlink(status, link):
     endpoint answers None for a link it has no resolver for, and that is the end
     of the chain. When a later hop fails, the last URL the gateway did resolve
     is answered instead of the error, so a partially walked chain still gives
-    the user something. A cycle or an over-long chain stops the same way.
+    the user something. A cycle or an over-long chain stops the same way. A
+    first-hop None answers the link itself.
 
     Returns (link, done). ``done`` means the user has already been answered and
-    there is nothing left to scrape: either the chain ended at a plain URL, or
-    it failed on the first hop. ``done`` is False only when the chain ended at a
-    thread the caller must keep working with.
+    there is nothing left to scrape: either the chain ended at a plain URL, it
+    failed on the first hop, or the input is not a shortlink the gateway
+    recognises. ``done`` is False only when the chain ended at a thread the
+    caller must keep working with.
     """
     started = monotonic()
     if is_scrape_target(link):
@@ -94,7 +96,10 @@ async def _resolve_shortlink(status, link):
 
         if target is None:
             if current == link:
-                return link, False
+                await edit_message(
+                    status, _bypassed_text(link, link, monotonic() - started)
+                )
+                return link, True
             await edit_message(
                 status, _bypassed_text(link, current, monotonic() - started)
             )
