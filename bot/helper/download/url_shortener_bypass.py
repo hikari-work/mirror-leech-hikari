@@ -20,7 +20,7 @@ from ..util.exceptions import DirectDownloadLinkException
 _BYPASS_PATH = "/api/v2/bypass"
 
 _GATEWAY_ATTEMPTS = 3
-_GATEWAY_TIMEOUT = 60
+_GATEWAY_TIMEOUT = 120
 _GATEWAY_MAX_RETRY_DELAY = 30
 _RETRY_STATUSES = (408, 425, 429, 502, 503, 504)
 _UNSUPPORTED_STATUS = 400
