@@ -46,6 +46,7 @@ def new_batch(anchor, total, name):
         "finalized": False,
         "last_edit": 0.0,
         "last_text": "",
+        "stage": "",
     }
 
 
@@ -75,6 +76,20 @@ class BatchTrackerMixin(TaskConfigHost):
     async def record_batch_done(self) -> None:
         """Account for a task that handed its files to its same-dir group."""
         await self._record(done=1)
+
+    async def mark_batch_uploading(self) -> None:
+        """Show that the last same-dir member is uploading the merged files."""
+        batch = self._batch()
+        if not batch:
+            return
+        async with batch["lock"]:
+            if batch["finalized"] or batch["stage"] == "uploading":
+                return
+            batch["stage"] = "uploading"
+            text = self._progress_text(batch)
+            batch["last_text"] = text
+            batch["last_edit"] = monotonic()
+        await edit_message(batch["anchor"], text, block=False)
 
     async def register_batch_failure(self, error: str) -> None:
         """Account for a task that failed anywhere along the way.
@@ -126,13 +141,19 @@ class BatchTrackerMixin(TaskConfigHost):
         elif progress:
             await edit_message(batch["anchor"], progress, block=False)
 
-    def _due_progress(self, batch):
-        """Progress text to publish now, or None while the edit is throttled."""
-        done = batch["done"]
+    def _progress_text(self, batch: dict) -> str:
+        counters = f"{batch['done']}/{batch['total']}"
+        text = f"<b>Batch {batch['name']}:</b> {counters} completed"
         errors = len(batch["errors"])
-        text = f"<b>Batch {batch['name']}:</b> {done}/{batch['total']} completed"
         if errors:
             text += f", {errors} failed"
+        if batch["stage"]:
+            text += f", {batch['stage']}"
+        return text
+
+    def _due_progress(self, batch):
+        """Progress text to publish now, or None while the edit is throttled."""
+        text = self._progress_text(batch)
         now = monotonic()
         if text == batch["last_text"] or now - batch["last_edit"] < BATCH_EDIT_INTERVAL:
             return None

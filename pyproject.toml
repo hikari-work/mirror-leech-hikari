@@ -21,7 +21,6 @@ max-complexity = 10
 "bot/modules/leech.py"                                                    = ["C901", "E501", "E722", "I001"]
 "bot/modules/ytdlp.py"                                                    = ["C901", "E501", "E722", "I001", "S307"]
 
-"bot/helper/task/batch_tracker.py"                                 = ["C901", "E501", "E722"]
 "bot/helper/task/multi_link.py"                                    = ["C901", "E501", "E722"]
 "bot/helper/task/media_pipeline.py"                                = ["C901", "E501", "E722"]
 

@@ -81,6 +81,10 @@ class FakeTask:
         self.dir = f"{tl.DOWNLOAD_DIR}{mid}"
         self.is_cancelled = False
         self.stream_notices = []
+        self.upload_marked = False
+
+    async def mark_batch_uploading(self):
+        self.upload_marked = True
 
 
 @pytest.fixture
@@ -152,6 +156,15 @@ class TestSameDirMerge:
         uploader = tasks[results.index(False)]
         assert uploader.dir == stage
         assert fs.files_under(f"{stage}{FOLDER}") == 5
+
+    async def test_only_the_uploader_marks_the_batch_uploading(self, fs):
+        tasks, _ = build_group(fs, 5)
+
+        results = await run_group(fs, tasks)
+
+        uploader = tasks[results.index(False)]
+        assert uploader.upload_marked is True
+        assert sum(task.upload_marked for task in tasks) == 1
 
     async def test_the_uploader_runs_after_every_handover(self, fs):
         """The staging dir must be complete before anyone starts uploading."""
@@ -428,6 +441,28 @@ class TestBatchAccounting:
         await report(batch, 15, files=4)
 
         assert "<b>Total Files:</b> 60" in summaries(batch)[0]
+
+    async def test_the_upload_stage_is_shown_once_and_not_carried_into_summary(
+        self, batch
+    ):
+        bt.multi_batches[batch.tag]["total"] = 2
+        task = Recorder(batch.tag, 1000)
+
+        await task.record_batch_done()
+        await task.mark_batch_uploading()
+        assert (
+            batch.edited[-1]
+            == "<b>Batch bulk-tst:</b> 1/2 completed, uploading"
+        )
+
+        edits = len(batch.edited)
+        await task.mark_batch_uploading()
+        assert len(batch.edited) == edits, "the stage transition is edited once"
+
+        await task.record_batch_result(
+            {"folders": 1, "corrupted": 0, "size": 1, "files": {}}
+        )
+        assert len(summaries(batch)) == 1
 
     async def test_shrinking_the_target_settles_the_batch(self, batch):
         """A cancel mid-dispatch means some links never start."""

@@ -264,6 +264,9 @@ class TaskListener(TaskConfig):
                     break
             await sleep(1)
 
+        if last:
+            await self.mark_batch_uploading()
+
         spath = f"{self.dir}{self.folder_name}"
         dpath = f"{stage}{self.folder_name}"
         async with same_directory_lock:
