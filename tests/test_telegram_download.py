@@ -68,7 +68,7 @@ class _Listener:
     async def on_download_complete(self):
         self.completed = True
 
-    async def on_download_error(self, error):
+    async def on_download_error(self, error, cancelled=False):
         self.error = str(error)
 
 
