@@ -87,7 +87,11 @@ class _RecordingUploader:
         self.path = path
         self.sent = []
         self.finalized = 0
+        self.copied = []
         _RecordingUploader.built.append(self)
+
+    async def copy_from_message(self, client, from_chat_id, message_id):
+        self.copied.append((client, from_chat_id, message_id))
 
     async def init_stream(self):
         return True
@@ -112,6 +116,8 @@ class _Message:
 
     def __init__(self, dest, failures=0, on_download=None):
         self._dest = dest
+        self.chat = SimpleNamespace(id=-1005)
+        self.id = 17318
         self._failures = failures
         self._on_download = on_download
         self.attempts = 0
@@ -288,6 +294,17 @@ async def test_a_streamed_file_stays_deduped(telegram_dl):
     await telegram_dl.run(listener, telegram_dl.message())
 
     assert telegram_dl.module.GLOBAL_GID == {"uid1"}
+
+
+async def test_a_duplicate_is_resent_with_copy_message(telegram_dl):
+    await telegram_dl.run(_Listener(stream_upload=True), telegram_dl.message())
+    listener = _Listener(stream_upload=False)
+    await telegram_dl.run(listener, telegram_dl.message())
+    assert telegram_dl.uploads.built[-1].copied == [
+        (listener.client, -1005, 17318)
+    ]
+    assert listener.error == ""
+    assert listener.completed is False
 
 
 async def test_a_cancelled_download_is_not_sent(telegram_dl):

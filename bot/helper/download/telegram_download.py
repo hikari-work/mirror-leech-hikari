@@ -131,6 +131,25 @@ class TelegramDownloadHelper:
         elif not self._listener.is_cancelled:
             await self._on_download_error("Internal error occurred")
 
+    async def _resend_duplicate(self, message: Any, path: str, media: Any) -> None:
+        """Deliver a duplicate by copying its message instead of fetching it again."""
+        from ..upload.telegram_uploader import TelegramUploader
+
+        if not self._listener.name:
+            file_name = getattr(media, "file_name", None) or ""
+            self._listener.name = (
+                file_name.rsplit("/", 1)[-1] if file_name else "None"
+            )
+        self._listener.size = media.file_size
+        uploader = TelegramUploader(self._listener, path)
+        try:
+            await uploader.copy_from_message(
+                self._client, message.chat.id, message.id
+            )
+        except Exception as e:
+            LOGGER.error(str(e))
+            await self._on_download_error(str(e))
+
     async def add_download(self, message, path, session):
         self.session = session
         if not self.session:
@@ -195,7 +214,7 @@ class TelegramDownloadHelper:
                 await self._on_download_start(gid, add_to_queue)
                 await self._download(message, path)
             else:
-                await self._on_download_error("File already downloaded (duplicate skipped)")
+                await self._resend_duplicate(message, path, media)
         else:
             await self._on_download_error(
                 "No document in the replied message! Use SuperGroup incase you are trying to download with User session!"

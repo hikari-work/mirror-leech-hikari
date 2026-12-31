@@ -92,7 +92,12 @@ def uploader_module(monkeypatch):
         "bot.core": _pkg("bot.core"),
         "bot.core.config_manager": _stub(
             "bot.core.config_manager",
-            Config=SimpleNamespace(DATABASE_URL=""),
+            Config=SimpleNamespace(
+                DATABASE_URL="",
+                MEDIA_GROUP=False,
+                LEECH_FILENAME_PREFIX="",
+                FILES_LINKS=False,
+            ),
         ),
         "bot.core.telegram_manager": _stub(
             "bot.core.telegram_manager",
@@ -210,6 +215,11 @@ class _FakeClient(SimpleNamespace):
     __eq__ = object.__eq__
 
 
+def _record_call(state, *call):
+    if state.calls is not None:
+        state.calls.append(call)
+
+
 def _as_ids(message_ids):
     """The message ids as a list.
 
@@ -245,13 +255,18 @@ def _senders(state):
         return send
 
     async def send_media_group(chat_id, media, **kwargs):
-        if state.calls is not None:
-            state.calls.append(("send_media_group", list(media)))
+        _record_call(state, "send_media_group", list(media))
         sent = [FakeMessage("photo", caption=m.caption) for m in media]
         for msg in sent:
             msg.media_group_id = "group1"
             msg._client = state.client
         return sent
+
+    async def copy_message(chat_id, from_chat_id, message_id, **kwargs):
+        _record_call(state, "copy_message", from_chat_id, message_id)
+        return _sent(
+            "document", kwargs.get("caption"), kwargs["reply_parameters"]
+        )
 
     async def get_messages(chat_id, message_ids):
         return state.calls_by_id[message_ids]
@@ -266,6 +281,7 @@ def _senders(state):
         "send_document": sender("document"),
         "send_audio": sender("audio"),
         "send_media_group": send_media_group,
+        "copy_message": copy_message,
         "get_messages": get_messages,
         "delete_messages": delete_messages,
     }
@@ -617,6 +633,17 @@ async def test_one_unreachable_destination_does_not_cost_the_others(uploader_mod
         (-2001, 34),
         (-2002, None),
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_duplicate_is_resent_with_copy_message(uploader_module):
+    calls = []
+    uploader, calls_by_id = _make_uploader(uploader_module, calls)
+    uploader._sent_msg = None
+    uploader._listener.message = FakeMessage(kind="document", registry=calls_by_id)
+    await uploader.copy_from_message(uploader._listener.client, -1009, 17318)
+    assert calls == [("copy_message", -1009, 17318)]
+    uploader._listener.on_upload_complete.assert_awaited_once()
 
 
 def _failing_send_media_group(error):

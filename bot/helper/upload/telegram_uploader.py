@@ -587,6 +587,36 @@ class TelegramUploader:
                     return
         await self._finish()
 
+    async def copy_from_message(
+        self, client: Any, from_chat_id: int, message_id: int
+    ) -> None:
+        """Deliver a duplicate by copying its source message to the destination."""
+        await self._user_settings()
+        if not await self._msg_to_reply():
+            return
+        sent = await self._pacer.guard(
+            client.copy_message,
+            from_chat_id=from_chat_id,
+            message_id=message_id,
+            disable_notification=True,
+            **self._reply_args(),
+        )
+        if sent is None or self._listener.is_cancelled:
+            return
+        self._sent_msg = sent
+        self._total_files = 1
+        if self._listener.copy_preset:
+            self._uncopied.append((chat_of(sent).id, sent.id))
+        if self._record_units:
+            record(self._listener.copy_units, single_unit(sent))
+        if (
+            self._files_links
+            and (self._listener.is_super_chat or self._listener.up_dest)
+            and not self._is_private
+        ):
+            self._msgs_dict[sent.link] = self._listener.name
+        await self._finish()
+
     async def _resolve_thumb(self, file, thumb, is_video, is_audio, is_image):
         """Pick the thumbnail for this file, or None to let the sender make one.
 
