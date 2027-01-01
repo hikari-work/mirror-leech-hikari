@@ -74,10 +74,10 @@ class _Store:
             raise RuntimeError("the database is down")
         self.written.append((mid, relpath, seq, cid, msg_id, link, label, unit))
 
-    async def rewrite_uploaded_album(self, mid, carried, cid, msg_id, link, unit):
+    async def rewrite_uploaded_album(self, mid, replacements):
         if self.fail:
             raise RuntimeError("the database is down")
-        self.albums.append((mid, set(carried), cid, msg_id, link, unit))
+        self.albums.append((mid, list(replacements)))
 
 
 @pytest.fixture
@@ -435,9 +435,14 @@ async def test_a_checkpoint_that_cannot_be_written_does_not_fail_the_send(
     """A database that is down costs the task its resumability, not its upload."""
     store.fail = True
     uploader = _uploader(uploader_module, "/d/42")
+    chat = SimpleNamespace(id=-1001)
 
     await uploader._checkpoint_sent("/d/42/a.mkv", "a", None)
-    await uploader._checkpoint_album({(-1001, 10)}, SimpleNamespace(), None)
+    await uploader._checkpoint_album(
+        [SimpleNamespace(id=10, chat=chat, caption=None)],
+        [SimpleNamespace(id=99, chat=chat, link="", caption=None)],
+        None,
+    )
 
     assert store.written == []
     assert store.albums == []
@@ -445,13 +450,29 @@ async def test_a_checkpoint_that_cannot_be_written_does_not_fail_the_send(
 
 async def test_an_album_re_points_the_files_it_absorbed(uploader_module, store) -> None:
     """The album deletes the messages it carried, so a link to one of them is a
-    link to nothing -- the rows have to name the album instead."""
+    link to nothing -- each row has to name its own album message instead."""
     uploader = _uploader(uploader_module, "/d/42")
-    anchor = SimpleNamespace(id=99, chat=SimpleNamespace(id=-1001), link="")
+    chat = SimpleNamespace(id=-1001)
+    originals = [
+        SimpleNamespace(id=10, chat=chat, caption="a"),
+        SimpleNamespace(id=11, chat=chat, caption="b"),
+    ]
+    sent = [
+        SimpleNamespace(id=99, chat=chat, link="https://t/99", caption="a"),
+        SimpleNamespace(id=100, chat=chat, link="https://t/100", caption=None),
+    ]
 
-    await uploader._checkpoint_album({(-1001, 10), (-1001, 11)}, anchor, {"m": 1})
+    await uploader._checkpoint_album(originals, sent, {"m": 1})
 
-    assert store.albums == [(42, {(-1001, 10), (-1001, 11)}, -1001, 99, "", {"m": 1})]
+    assert store.albums == [
+        (
+            42,
+            [
+                (-1001, 10, -1001, 99, "https://t/99", "a", None),
+                (-1001, 11, -1001, 100, "https://t/100", "b", {"m": 1}),
+            ],
+        )
+    ]
 
 
 class _Engine:

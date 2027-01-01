@@ -964,37 +964,40 @@ class DbManager:
             ),
         )
 
-    async def rewrite_uploaded_album(self, mid, carried, cid, msg_id, link, unit):
-        """Re-point the files an album absorbed at the album's own message.
+    async def rewrite_uploaded_album(self, mid, replacements):
+        """Re-point the files an album absorbed at their own album messages.
 
         The messages an album carried are deleted the moment it goes out, so the
         link recorded for each of them dies with them. The album is what
-        survives, which is why the rows have to name it instead: a resumed task
-        rebuilds its completion message from these rows, and a link to a deleted
-        message is worse than no link at all.
+        survives, which is why each row has to name its own message in it: a
+        resumed task rebuilds its completion message from these rows, and a link
+        to a deleted message is worse than no link at all.
 
-        *carried* is the ``(chat id, message id)`` pairs the album absorbed.
+        *replacements* maps every absorbed ``(cid, msg_id)`` to its own album
+        message: ``(cid, msg_id, cid, msg_id, link, label, unit)`` tuples.
         """
-        if self._return or not carried:
+        if self._return or not replacements:
             return
-        rows = list(carried)
-        await self._execute(
-            f"""
-            UPDATE uploaded_files
-            SET cid = %s, msg_id = %s, link = %s, unit = %s
-            WHERE bot_id = %s AND mid = %s
-              AND (cid, msg_id) IN ({_values_clause(len(rows), 2)})
-            """,
-            (
-                cid,
-                msg_id,
-                link,
-                _jsonb(unit) if unit is not None else None,
-                TgClient.ID,
-                mid,
-                *[value for row in rows for value in row],
-            ),
-        )
+        async with self._txn():
+            for old_cid, old_msg_id, cid, msg_id, link, label, unit in replacements:
+                await self._execute(
+                    """
+                    UPDATE uploaded_files
+                    SET cid = %s, msg_id = %s, link = %s, label = %s, unit = %s
+                    WHERE bot_id = %s AND mid = %s AND cid = %s AND msg_id = %s
+                    """,
+                    (
+                        cid,
+                        msg_id,
+                        link,
+                        label,
+                        _jsonb(unit) if unit is not None else None,
+                        TgClient.ID,
+                        mid,
+                        old_cid,
+                        old_msg_id,
+                    ),
+                )
 
     async def get_uploaded_files(self, mid) -> list[dict]:
         """What this task already delivered, in the order it delivered it."""

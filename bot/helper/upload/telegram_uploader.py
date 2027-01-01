@@ -363,7 +363,7 @@ class TelegramUploader:
         if self._record_units:
             strike(self._listener.copy_units, carried)
             record(self._listener.copy_units, unit)
-        await self._checkpoint_album(carried, sent[-1], unit)
+        await self._checkpoint_album(originals, sent, unit)
         for msg in originals:
             if msg.link in self._msgs_dict:
                 del self._msgs_dict[msg.link]
@@ -820,23 +820,30 @@ class TelegramUploader:
         except Exception as e:
             LOGGER.error(f"Unable to record uploaded file {o_path}: {e}")
 
-    async def _checkpoint_album(self, carried, anchor, unit):
-        """Re-point the files an album absorbed at the album's own message.
+    async def _checkpoint_album(self, originals, sent, unit):
+        """Re-point the files an album absorbed at their own album messages.
 
         The album is what survives -- the messages it carried are deleted in
         ``retire_group`` -- so the coordinates each of them was recorded with
-        name a message telegram no longer has. The album's own coordinates are
-        what the next reader of those rows has to see.
+        name a message telegram no longer has. Each row takes the coordinates
+        and caption of its own album message, and the group unit rides on the
+        last row only, so the report keeps one entry per file.
         """
         try:
-            await database.rewrite_uploaded_album(
-                self._listener.mid,
-                carried,
-                chat_of(anchor).id,
-                anchor.id,
-                anchor.link or "",
-                unit,
-            )
+            pairs = list(zip(originals, sent))
+            replacements = [
+                (
+                    original.chat.id,
+                    original.id,
+                    album.chat.id,
+                    album.id,
+                    album.link or "",
+                    album.caption or original.caption or "",
+                    unit if index == len(pairs) - 1 else None,
+                )
+                for index, (original, album) in enumerate(pairs)
+            ]
+            await database.rewrite_uploaded_album(self._listener.mid, replacements)
         except Exception as e:
             LOGGER.error(f"Unable to record album for {self._listener.mid}: {e}")
 

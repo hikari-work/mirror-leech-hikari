@@ -514,15 +514,20 @@ async def test_the_files_an_album_absorbed_are_re_pointed_at_the_album(dbm) -> N
 
     await dbm.rewrite_uploaded_album(
         42,
-        [(-100, 10), (-100, 11)],
-        -100,
-        99,
-        "https://t/99",
-        {"m": 1},
+        [
+            (-100, 10, -100, 21, "https://t/21", "a", None),
+            (-100, 11, -100, 22, "https://t/22", "b", {"m": 1}),
+        ],
     )
 
     rows = await dbm.get_uploaded_files(42)
-    assert [(r["msg_id"], r["link"]) for r in rows] == [(99, "https://t/99")] * 2
+    assert [
+        (r["msg_id"], r["link"], r["label"], r["unit"]) for r in rows
+    ] == [
+        (21, "https://t/21", "a", None),
+        (22, "https://t/22", "b", {"m": 1}),
+    ]
+    assert [r["seq"] for r in rows] == [1, 2]
 
 
 async def test_rerecording_a_file_updates_it_in_place(dbm) -> None:

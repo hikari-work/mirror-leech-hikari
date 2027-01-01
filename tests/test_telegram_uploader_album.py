@@ -823,3 +823,32 @@ async def test_an_album_of_reused_anchors_carries_their_captions(uploader_module
         "<code>a.jpg</code>",
         "<code>b.jpg</code>",
     ]
+
+
+@pytest.mark.asyncio
+async def test_each_absorbed_file_is_re_pointed_at_its_own_album_message(
+    uploader_module,
+):
+    """Every album file keeps its own link and label, so a resumed report keeps
+    every entry; the group unit rides on the last row only."""
+    uploader, _ = _make_uploader(uploader_module, [])
+    database = sys.modules["bot.helper.storage.db_handler"].database
+    chat = SimpleNamespace(id=-1001)
+    originals = [
+        SimpleNamespace(id=10, chat=chat, caption="a"),
+        SimpleNamespace(id=11, chat=chat, caption="b"),
+    ]
+    sent = [
+        SimpleNamespace(id=20, chat=chat, link="https://t/20", caption="a"),
+        SimpleNamespace(id=21, chat=chat, link="https://t/21", caption="b"),
+    ]
+
+    await uploader._checkpoint_album(originals, sent, {"m": 1})
+
+    database.rewrite_uploaded_album.assert_awaited_once_with(
+        uploader._listener.mid,
+        [
+            (-1001, 10, -1001, 20, "https://t/20", "a", None),
+            (-1001, 11, -1001, 21, "https://t/21", "b", {"m": 1}),
+        ],
+    )

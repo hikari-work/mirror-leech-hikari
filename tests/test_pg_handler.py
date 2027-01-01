@@ -573,23 +573,40 @@ async def test_an_uploaded_file_unit_is_stored_as_jsonb(dbm):
 
 
 async def test_rewrite_uploaded_album_re_points_the_files_it_carried(dbm):
-    """One statement for the whole album, matched on the messages it absorbed."""
+    """One update per file, matched on the message it absorbed."""
     await dbm.rewrite_uploaded_album(
-        42, [(-100, 10), (-100, 11)], -100, 99, "https://t/99", {"m": 1}
+        42,
+        [
+            (-100, 10, -100, 21, "https://t/21", "a", None),
+            (-100, 11, -100, 22, "https://t/22", "b", {"m": 1}),
+        ],
     )
 
-    sql, params = dbm._recorder.writes[0]
+    writes = dbm._recorder.writes
+    assert len(writes) == 2
+    sql = writes[0][0]
     assert "UPDATE uploaded_files" in sql
-    assert "AND (cid, msg_id) IN ((%s, %s), (%s, %s))" in sql
-    assert params == (
+    assert "SET cid = %s, msg_id = %s, link = %s, label = %s, unit = %s" in sql
+    assert "WHERE bot_id = %s AND mid = %s AND cid = %s AND msg_id = %s" in sql
+    assert writes[0][1] == (
         -100,
-        99,
-        "https://t/99",
-        {"m": 1},
+        21,
+        "https://t/21",
+        "a",
+        None,
         TgClient.ID,
         42,
         -100,
         10,
+    )
+    assert writes[1][1] == (
+        -100,
+        22,
+        "https://t/22",
+        "b",
+        {"m": 1},
+        TgClient.ID,
+        42,
         -100,
         11,
     )
@@ -597,9 +614,9 @@ async def test_rewrite_uploaded_album_re_points_the_files_it_carried(dbm):
 
 async def test_rewriting_with_nothing_carried_touches_nothing(dbm):
     """An album that absorbed no message -- an album of one, or a task that
-    never got an album -- has nothing to re-point, and an ``IN ()`` is a syntax
-    error rather than an empty match."""
-    await dbm.rewrite_uploaded_album(42, set(), -100, 99, "", None)
+    never got an album -- has nothing to re-point, and no statement is worth
+    sending for it."""
+    await dbm.rewrite_uploaded_album(42, [])
 
     assert dbm._recorder.writes == []
 
@@ -664,7 +681,7 @@ async def test_every_method_is_a_noop_when_disconnected():
         await dbm.rm_active_task(1)
         await dbm.add_uploaded_file(1, "a", 1, -100, 2, "", "a", None)
         assert await dbm.get_uploaded_files(1) == []
-        await dbm.rewrite_uploaded_album(1, {(-100, 2)}, -100, 3, "", None)
+        await dbm.rewrite_uploaded_album(1, [(-100, 2, -100, 3, "", "a", None)])
         await dbm.rm_uploaded_files(1)
         await dbm.trunc_table("rss")
 
