@@ -622,7 +622,7 @@ def test_install_can_be_switched_off(monkeypatch):
 
 @pytest.mark.parametrize(
     "value,expected",
-    [("", 4), ("1", 1), ("6", 6), ("99", 8), ("0", 1), ("-3", 1), ("junk", 4)],
+    [("", 8), ("1", 1), ("6", 6), ("99", 8), ("0", 1), ("-3", 1), ("junk", 8)],
 )
 def test_session_count_is_clamped(monkeypatch, value, expected):
     monkeypatch.setenv("MLTB_FAST_UPLOAD_SESSIONS", value)
