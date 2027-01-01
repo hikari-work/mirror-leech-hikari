@@ -11,9 +11,8 @@ way the feature can be wrong in a direction nothing else would catch:
 
 * a task that cannot be placed has to be *reported*, not silently dropped --
   the row is deleted either way, so the log line is the only trace of it;
-* the rows are forgotten as they are read, which is what stops a second boot
-  from finding them again -- and what makes it safe for the notifier to run
-  after this pass rather than racing it;
+* a row whose task is placed stays, so the next boot still knows the running
+  task owns its directory; only rows recovery cannot place are forgotten;
 * the sweep it ends with is narrower than the ``clean_all`` it replaced. It
   runs on every boot, so anything it takes is taken from a user who never
   asked for it.
@@ -122,6 +121,27 @@ async def test_a_row_is_forgotten_even_when_its_task_cannot_be_placed(store) -> 
     await task_recovery.recover_tasks()
 
     assert wired.removed == [7]
+
+
+async def test_a_recovered_row_survives_for_the_next_boot(
+    store, announced, monkeypatch
+) -> None:
+    """Dropping it on adoption left the next boot an empty ledger.
+
+    That boot's sweep then deleted the running task's directory, which is how
+    a resumed upload lost its files on the restart after it resumed.
+    """
+    wired = store(rows=[_row(mid=5)])
+    message = SimpleNamespace(id=1, chat=SimpleNamespace(id=-100))
+
+    async def _rebuild(row):
+        return SimpleNamespace(mid=row["mid"], message=message, up_dir="")
+
+    monkeypatch.setattr(task_recovery, "_rebuild", _rebuild)
+
+    await task_recovery.recover_tasks()
+
+    assert wired.removed == []
 
 
 async def test_a_task_that_died_mid_post_processing_is_refused(store) -> None:

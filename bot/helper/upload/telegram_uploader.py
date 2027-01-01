@@ -80,6 +80,9 @@ class TelegramUploader:
         self._listener = listener
         self._path = path
         self._start_time = time()
+        self._speed = 0.0
+        self._speed_time = self._start_time
+        self._speed_bytes = 0
         self._total_files = 0
         self._thumb = self._listener.thumb or f"thumbnails/{listener.user_id}.jpg"
         self._msgs_dict = {}
@@ -874,10 +877,12 @@ class TelegramUploader:
 
     @property
     def speed(self):
-        try:
-            return self._processed_bytes / (time() - self._start_time)
-        except Exception:
-            return 0
+        now = time()
+        if (elapsed := now - self._speed_time) > 0.5:
+            self._speed = (self._processed_bytes - self._speed_bytes) / elapsed
+            self._speed_time = now
+            self._speed_bytes = self._processed_bytes
+        return self._speed
 
     @property
     def processed_bytes(self):

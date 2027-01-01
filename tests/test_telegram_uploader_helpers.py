@@ -221,6 +221,34 @@ def _make_uploader(uploader_module):
     return uploader
 
 
+def test_speed_is_the_recent_rate_not_the_cumulative_average(
+    uploader_module, monkeypatch
+) -> None:
+    """A resumed upload starts slow, then speeds up; the display must follow.
+
+    ``_processed_bytes / elapsed`` reported the whole task's average, so a
+    restart that ramped from 5 to 40 MB/s kept showing the ramp forever.
+    """
+    clock = [100.0]
+    monkeypatch.setattr(uploader_module, "time", lambda: clock[0])
+    uploader = _make_uploader(uploader_module)
+
+    uploader._processed_bytes = 10 * 1024 * 1024
+    clock[0] = 101.0
+    assert uploader.speed == 10 * 1024 * 1024
+
+    uploader._processed_bytes = 90 * 1024 * 1024
+    clock[0] = 103.0
+    assert uploader.speed == 40 * 1024 * 1024
+
+    clock[0] = 103.2
+    assert uploader.speed == 40 * 1024 * 1024
+
+    clock[0] = 104.0
+    uploader._processed_bytes = 90 * 1024 * 1024
+    assert uploader.speed == 0
+
+
 @pytest.mark.asyncio
 async def test_thumbnail_prefers_the_yt_dlp_sidecar(uploader_module):
     uploader = _make_uploader(uploader_module)

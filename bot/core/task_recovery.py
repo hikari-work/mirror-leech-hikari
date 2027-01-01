@@ -46,10 +46,10 @@ async def recover_tasks() -> None:
     """Rebuild every task the previous process left an engine holding.
 
     Runs once, at boot, in place of the ``clean_all`` that used to wipe the
-    download directory and both engines on every start. Called before the
-    incomplete-task notifier, which has to see the rows this pass was able to
-    place *removed* -- otherwise it tells a user to send again a task that is
-    already back.
+    download directory and both engines on every start. A row whose task is
+    placed stays until the task finishes, exactly as a row written by a live
+    task does; dropping it on adoption made the next boot treat the running
+    task's files as orphans and sweep them.
     """
     rows = await database.get_active_tasks()
     if not rows:
@@ -69,12 +69,12 @@ async def recover_tasks() -> None:
             listener = None
         if listener is None:
             unplaced.append((row, _why(row)))
+            await database.rm_active_task(mid)
         else:
             recovered.add(mid)
             chats.setdefault(row["cid"], listener.message)
             if listener.up_dir:
                 keep_dirs.add(ospath.basename(listener.up_dir))
-        await database.rm_active_task(mid)
 
     await _sweep(recovered, keep_dirs)
     for row, reason in unplaced:
