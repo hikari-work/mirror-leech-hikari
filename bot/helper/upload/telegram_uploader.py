@@ -135,7 +135,14 @@ class TelegramUploader:
         ):
             return False
         anchor = self._sent_msg
-        return anchor is None or self._staging_chat != chat_of(anchor).id
+        if anchor is None:
+            return True
+        chat = chat_of(anchor)
+        staging = self._staging_chat
+        if isinstance(staging, str) and staging.startswith("@"):
+            username = getattr(chat, "username", None)
+            return username is None or staging[1:].lower() != username.lower()
+        return staging != chat.id
 
     @property
     def _staging_chat(self) -> int | str:

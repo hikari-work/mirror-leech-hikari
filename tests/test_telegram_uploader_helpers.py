@@ -895,3 +895,24 @@ async def test_staging_equal_to_destination_disables_helper(
 
     assert send_document.await_args.kwargs["chat_id"] == anchor.chat.id
     copy_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_staging_username_equal_to_destination_disables_helper(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    anchor = uploader._sent_msg
+    anchor.chat.username = "DumpChat"
+    _enable_helper(uploader_module, monkeypatch, staging="@dumpchat")
+    send_document = AsyncMock(return_value=FakeMessage(kind="document"))
+    copy_message = AsyncMock()
+    uploader._listener.client = SimpleNamespace(
+        send_document=send_document, copy_message=copy_message
+    )
+    uploader._up_path = "/tmp/task/a.bin"
+
+    await uploader._upload_file("<code>a.bin</code>", "a.bin", "/tmp/task/a.bin", True)
+
+    assert send_document.await_args.kwargs["chat_id"] == anchor.chat.id
+    copy_message.assert_not_awaited()
