@@ -13,7 +13,7 @@ from yt_dlp.utils import YoutubeDLError
 from ... import task_dict_lock, task_dict
 from ..util.bot_utils import sync_to_async, async_to_sync
 from ..util.resolve_gate import resolve_gate
-from ..util.task_manager import check_running_tasks
+from ..util.task_manager import check_running_tasks, task_size_refusal
 from ..progress.queue_status import QueueStatus
 from ..telegram.message_utils import send_status_message
 from ..progress.yt_dlp_status import YtDlpStatus
@@ -288,6 +288,10 @@ class YoutubeDLHelper:
                 else f"{base_name[:200]}{ext}"
             )
             base_name = ospath.splitext(self._listener.name)[0]
+
+        if refusal := task_size_refusal(self._listener):
+            await self._listener.on_download_error(refusal)
+            return
 
         start_path = path if self.keep_thumb else f"{path}/yt-dlp-thumb"
         if self.is_playlist:

@@ -38,7 +38,7 @@ from ..progress.mega_status import MegaStatus
 from ..progress.queue_status import QueueStatus
 from ..telegram.message_utils import send_status_message
 from ..util.resolve_gate import resolve_gate
-from ..util.task_manager import check_running_tasks
+from ..util.task_manager import check_running_tasks, task_size_refusal
 
 CHUNK = 1024 * 1024
 
@@ -294,6 +294,9 @@ class MegaDownloadHelper:
             return
 
         self._listener.size = sum(item.get("size", 0) for item in files)
+        if refusal := task_size_refusal(self._listener):
+            await self._listener.on_download_error(refusal)
+            return
         self._user_set_name = bool(self._listener.name)
         if not self._listener.name:
             self._listener.name = title

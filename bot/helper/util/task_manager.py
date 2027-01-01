@@ -143,8 +143,8 @@ async def _tasks_size(listeners) -> int:
     return total
 
 
-def _size_cap_bytes() -> int:
-    """``USER_QUEUE_SIZE_MAX`` in bytes, or 0 when there is no usable cap.
+def _size_limit_bytes(key: str) -> int:
+    """The size limit *key* in bytes, or 0 when there is no usable cap.
 
     The setting is written the way a person would say it -- "100GB", "1TB",
     "500MB" -- or as a plain byte count, for which 0 is the setting's own "off".
@@ -152,7 +152,7 @@ def _size_cap_bytes() -> int:
     loud in the log rather than taken quietly: a typo that lifts the size cap is
     not something anyone notices until the disk does.
     """
-    configured = Config.USER_QUEUE_SIZE_MAX
+    configured = getattr(Config, key)
     raw = str(configured or "").strip().lower()
     if not raw:
         return 0
@@ -165,10 +165,31 @@ def _size_cap_bytes() -> int:
         size = 0
     if not size:
         LOGGER.warning(
-            f"USER_QUEUE_SIZE_MAX is {configured!r}, which is not a size this"
-            ' bot understands (try "100GB"); the per-user size cap is off.'
+            f"{key} is {configured!r}, which is not a size this"
+            ' bot understands (try "100GB"); the size cap is off.'
         )
     return size
+
+
+def task_size_refusal(listener, size: int | None = None) -> str | None:
+    """Why *listener*'s task may not run, or None when it may.
+
+    A task over ``TASK_SIZE_LIMIT`` is refused outright, owner included;
+    resumed tasks are exempt so recovery does not delete work already admitted.
+    An unknown size of 0 is not refused; it is caught once measured.
+    """
+    if getattr(listener, "recovered", False):
+        return None
+    limit = _size_limit_bytes("TASK_SIZE_LIMIT")
+    if not limit:
+        return None
+    measured = listener.size or 0 if size is None else size
+    if measured <= limit:
+        return None
+    return (
+        f"Task is {get_readable_file_size(measured)}, over the per-task limit of"
+        f" {get_readable_file_size(limit)}."
+    )
 
 
 async def user_limit_refusal(user_id: int) -> str | None:
@@ -195,7 +216,7 @@ async def user_limit_refusal(user_id: int) -> str | None:
         return None
 
     listeners = await _user_tasks(user_id)
-    size_limit = _size_cap_bytes()
+    size_limit = _size_limit_bytes("USER_QUEUE_SIZE_MAX")
     size = await _tasks_size(listeners) if size_limit else 0
     if len(listeners) < task_limit and (not size_limit or size < size_limit):
         return None

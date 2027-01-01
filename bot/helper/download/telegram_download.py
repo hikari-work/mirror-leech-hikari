@@ -11,7 +11,7 @@ from ... import (
     task_dict_lock,
 )
 from ...core.telegram_manager import TgClient, get_user_client, user_session
-from ..util.task_manager import check_running_tasks
+from ..util.task_manager import check_running_tasks, task_size_refusal
 from ..progress.queue_status import QueueStatus
 from ..progress.telegram_status import TelegramStatus
 from ..telegram.flood import flood_seconds
@@ -189,6 +189,9 @@ class TelegramDownloadHelper:
                 else:
                     path = path + self._listener.name
                 self._listener.size = media.file_size
+                if refusal := task_size_refusal(self._listener):
+                    await self._listener.on_download_error(refusal)
+                    return
                 gid = media.file_unique_id
 
                 add_to_queue, event = await check_running_tasks(self._listener)

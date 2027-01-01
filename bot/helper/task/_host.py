@@ -92,6 +92,7 @@ class TaskConfigHost:
 
     subproc: Process | None
     is_cancelled: bool
+    recovered: bool
 
     equal_splits: bool
 

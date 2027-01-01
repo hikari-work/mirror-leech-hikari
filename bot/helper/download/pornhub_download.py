@@ -133,7 +133,7 @@ class PornHubDownloadHelper(MultiVideoDownloadHelper):
             if stream is not None:
                 await stream.drain()
 
-        if self._listener.is_cancelled:
+        if not await self._walk_allowed():
             return
 
         if failed == self._total_count:

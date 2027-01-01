@@ -209,6 +209,7 @@ def _stub_modules(resolved):
         "bot.helper.util.task_manager": _module(
             "bot.helper.util.task_manager",
             check_running_tasks=_check_running_tasks,
+            task_size_refusal=lambda listener, size=None: None,
         ),
         "bot.helper.telegram.message_utils": _module(
             "bot.helper.telegram.message_utils",
@@ -517,6 +518,21 @@ async def test_a_streamed_folder_sends_each_video_as_it_is_muxed(vidara_dl):
     assert uploader.finalized == 1
     assert listener.completed is False
     assert not listener.error
+
+
+async def test_an_oversized_folder_is_refused_after_the_walk(vidara_dl, monkeypatch):
+    refusal = "Task is 125.00GB, over the per-task limit of 125.00GB."
+    listener = _Listener(_folder(_entry("clip", "aaa")))
+    vidara_dl.resolved["https://vidara.to/v/aaa"] = _stream("aaa")
+    multi = sys.modules["bot.helper.download.multi_video_download"]
+    monkeypatch.setattr(
+        multi, "task_size_refusal", lambda target, size=None: refusal
+    )
+
+    await _run(vidara_dl, listener)
+
+    assert listener.error == refusal
+    assert listener.completed is False
 
 
 async def test_a_dead_video_does_not_stop_a_streamed_folder(vidara_dl):

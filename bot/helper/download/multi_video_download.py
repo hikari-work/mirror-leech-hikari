@@ -17,7 +17,7 @@ from time import time
 from ... import LOGGER, task_dict, task_dict_lock
 from ..progress.queue_status import QueueStatus
 from ..telegram.message_utils import send_status_message
-from ..util.task_manager import check_running_tasks
+from ..util.task_manager import check_running_tasks, task_size_refusal
 
 
 class MultiVideoDownloadHelper:
@@ -33,6 +33,7 @@ class MultiVideoDownloadHelper:
         self._last_bytes = 0
         self._done_count = 0
         self._total_count = 0
+        self._limit_refusal = ""
 
     @property
     def processed_bytes(self):
@@ -62,6 +63,13 @@ class MultiVideoDownloadHelper:
             raise SystemExit("Cancelled")
         if d["status"] == "downloading":
             self._current_downloaded = d.get("downloaded_bytes", 0) or 0
+            if not self._limit_refusal and (
+                refusal := task_size_refusal(
+                    self._listener, self._processed + self._current_downloaded
+                )
+            ):
+                self._limit_refusal = refusal
+                raise SystemExit(refusal)
 
     def _make_status(self):
         """The status line this task shows while it runs.
@@ -70,6 +78,15 @@ class MultiVideoDownloadHelper:
         also where that import stays lazy.
         """
         raise NotImplementedError
+
+    async def _walk_allowed(self) -> bool:
+        refusal = self._limit_refusal or task_size_refusal(
+            self._listener, self._processed
+        )
+        if refusal:
+            await self._listener.on_download_error(refusal)
+            return False
+        return not self._listener.is_cancelled
 
     async def _start(self):
         """Announce the task and take a download slot.

@@ -174,7 +174,9 @@ def _stub_modules():
             user_session=lambda: None,
         ),
         "bot.helper.util.task_manager": _module(
-            "bot.helper.util.task_manager", check_running_tasks=_check_running_tasks
+            "bot.helper.util.task_manager",
+            check_running_tasks=_check_running_tasks,
+            task_size_refusal=lambda listener, size=None: None,
         ),
         "bot.helper.telegram.message_utils": _module(
             "bot.helper.telegram.message_utils",
@@ -318,3 +320,20 @@ async def test_a_cancelled_download_is_not_sent(telegram_dl):
     assert telegram_dl.uploads.built == []
     assert listener.completed is False
     assert not listener.error
+
+
+async def test_an_oversized_file_is_refused_before_download(telegram_dl, monkeypatch):
+    refusal = "Task is 125.00GB, over the per-task limit of 125.00GB."
+    listener = _Listener(stream_upload=False)
+    message = telegram_dl.message()
+    monkeypatch.setattr(
+        telegram_dl.module,
+        "task_size_refusal",
+        lambda target, size=None: refusal,
+    )
+
+    await telegram_dl.run(listener, message)
+
+    assert listener.error == refusal
+    assert message.attempts == 0
+    assert listener.completed is False

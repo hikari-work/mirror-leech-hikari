@@ -10,7 +10,7 @@ from ..listeners.direct_listener import DirectListener
 from ..progress.direct_status import DirectStatus
 from ..progress.queue_status import QueueStatus
 from ..telegram.message_utils import send_status_message
-from ..util.task_manager import check_running_tasks
+from ..util.task_manager import check_running_tasks, task_size_refusal
 
 
 async def _announce_start(listener: Any) -> None:
@@ -30,6 +30,10 @@ async def add_direct_download(listener, path, resume=False):
     if not listener.name:
         listener.name = details["title"]
     path = f"{path}/{listener.name}"
+
+    if refusal := task_size_refusal(listener):
+        await listener.on_download_error(refusal)
+        return
 
     gid = token_urlsafe(10)
     add_to_queue = False

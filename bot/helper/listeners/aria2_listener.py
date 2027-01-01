@@ -10,6 +10,7 @@ from ..util.bot_utils import bt_selection_buttons
 from ..util.files_utils import clean_unwanted
 from ..util.links_utils import is_magnet
 from ..util.status_utils import get_task_by_gid
+from ..util.task_manager import task_size_refusal
 from ..progress.aria2_status import Aria2Status
 from ..telegram.message_utils import (
     send_message,
@@ -48,6 +49,11 @@ async def _on_download_started(api, data):
     await sleep(2)
     if task := await get_task_by_gid(gid):
         download = await api.tellStatus(gid)
+        total = int(download.get("totalLength", "0") or 0)
+        if refusal := task_size_refusal(task.listener, total):
+            await TorrentManager.aria2_remove(download)
+            await task.listener.on_download_error(refusal)
+            return
         if "bittorrent" in download:
             task.listener.is_torrent = True
         task.listener.name = aria2_name(download)
@@ -67,6 +73,12 @@ async def _on_download_complete(api, data):
         new_gid = download.get("followedBy", [])[0]
         LOGGER.info(f"Gid changed from {gid} to {new_gid}")
         if task := await get_task_by_gid(new_gid):
+            new_download = await api.tellStatus(new_gid)
+            total = int(new_download.get("totalLength", "0") or 0)
+            if refusal := task_size_refusal(task.listener, total):
+                await TorrentManager.aria2_remove(new_download)
+                await task.listener.on_download_error(refusal)
+                return
             task.listener.is_torrent = True
             if Config.BASE_URL and task.listener.select:
                 if not task.queued:

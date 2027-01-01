@@ -8,6 +8,7 @@ from aiofiles.os import remove, path as aiopath
 from ... import LOGGER
 from ...core.torrent_manager import TorrentManager, aria2_name
 from ..util.bot_utils import sync_to_async
+from ..util.task_manager import task_size_refusal
 
 _GATE_RETRIES = 3
 _GATE_MAX_BYTES = 4096
@@ -53,6 +54,7 @@ class DirectListener:
         self._live: dict[str, str] = {}
         self._delivered: set[str] = set()
         self._resume = False
+        self._size_refusal = ""
 
     @property
     def processed_bytes(self):
@@ -163,6 +165,10 @@ class DirectListener:
         self._active[gid] = download_task
         self.download_task = download_task
         while True:
+            if self._size_refusal:
+                await TorrentManager.aria2_remove(download_task)
+                self._active.pop(gid, None)
+                return None
             if self.listener.is_cancelled:
                 await TorrentManager.aria2_remove(download_task)
                 self._active.pop(gid, None)
@@ -170,6 +176,15 @@ class DirectListener:
             download_task = await TorrentManager.aria2.tellStatus(gid)
             self._active[gid] = download_task
             self.download_task = download_task
+            total = self._proc_bytes + sum(
+                int(t.get("totalLength", "0")) for t in self._active.values()
+            )
+            if refusal := task_size_refusal(self.listener, total):
+                self._size_refusal = refusal
+                await TorrentManager.aria2_remove(download_task)
+                self._active.pop(gid, None)
+                await self.listener.on_download_error(refusal)
+                return None
             if error_message := download_task.get("errorMessage"):
                 self._failed += 1
                 LOGGER.error(
@@ -222,6 +237,8 @@ class DirectListener:
                 await self._download_one(content)
 
         await gather(*(run(content) for content in contents))
+        if self._size_refusal:
+            return
         if self.listener.is_cancelled:
             return
         if self._failed == total:
@@ -265,6 +282,8 @@ class DirectListener:
             self.download_task = None
             await stream.drain()
 
+        if self._size_refusal:
+            return
         if self.listener.is_cancelled:
             return
         if self._failed == total:

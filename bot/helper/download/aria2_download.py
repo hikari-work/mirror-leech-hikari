@@ -8,7 +8,7 @@ from ... import task_dict_lock, task_dict, LOGGER
 from ...core.config_manager import Config
 from ...core.torrent_manager import TorrentManager, is_metadata, aria2_name
 from ..util.bot_utils import bt_selection_buttons
-from ..util.task_manager import check_running_tasks
+from ..util.task_manager import check_running_tasks, task_size_refusal
 from ..progress.aria2_status import Aria2Status
 from ..telegram.message_utils import send_status_message, send_message
 
@@ -58,6 +58,11 @@ async def add_aria2_download(listener, dpath, header, ratio, seed_time):
         return
     if await aiopath.exists(listener.link):
         await remove(listener.link)
+    total = int(download.get("totalLength", "0") or 0)
+    if refusal := task_size_refusal(listener, total):
+        await TorrentManager.aria2_remove(download)
+        await listener.on_download_error(refusal)
+        return
 
     name = aria2_name(download)
     async with task_dict_lock:

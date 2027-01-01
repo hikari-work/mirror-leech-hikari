@@ -182,7 +182,9 @@ def uploader_module(monkeypatch, store):
             "bot.helper.util.shutil_helper", rmtree=AsyncMock()
         ),
         "bot.helper.util.task_manager": _stub(
-            "bot.helper.util.task_manager", check_running_tasks=AsyncMock()
+            "bot.helper.util.task_manager",
+            check_running_tasks=AsyncMock(),
+            task_size_refusal=lambda listener, size=None: None,
         ),
         "bot.helper.telegram": _pkg(
             "bot.helper.telegram", str(root / "bot" / "helper" / "telegram")

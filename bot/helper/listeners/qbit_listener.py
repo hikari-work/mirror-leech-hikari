@@ -18,6 +18,7 @@ from ...core.torrent_manager import TorrentManager
 from ..util.bot_utils import new_task
 from ..util.files_utils import clean_unwanted
 from ..util.status_utils import get_readable_time, get_task_by_gid
+from ..util.task_manager import task_size_refusal
 from ..progress.qbit_status import QbittorrentStatus
 from ..telegram.message_utils import update_status_message
 
@@ -130,6 +131,16 @@ async def _qb_listener():
                 for tor_info in torrents:
                     tag = tor_info.tags[0]
                     if tag not in qb_torrents:
+                        continue
+                    async with task_dict_lock:
+                        status = task_dict.get(int(tag)) if tag.isdigit() else None
+                    if status is not None and (
+                        refusal := task_size_refusal(
+                            status.listener, tor_info.total_size or 0
+                        )
+                    ):
+                        LOGGER.info(f"Cancelling oversized torrent: {tor_info.name}")
+                        await _on_download_error(refusal, tor_info)
                         continue
                     state = tor_info.state
                     if state == "metaDL":

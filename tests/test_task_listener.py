@@ -155,6 +155,7 @@ def task_listener(monkeypatch):
         "bot.helper.util.task_manager",
         check_running_tasks=_noop,
         start_from_queued=_noop,
+        task_size_refusal=lambda listener, size=None: None,
     )
     stub("bot.helper.util.update_watch", schedule_restart_if_idle=lambda: None)
 

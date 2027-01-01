@@ -42,6 +42,7 @@ from ..net.pikpak_client import (
 from ..progress.queue_status import QueueStatus
 from ..util.files_utils import clean_download
 from ..util.resolve_gate import resolve_gate
+from ..util.task_manager import task_size_refusal
 from .multi_video_download import MultiVideoDownloadHelper
 
 PIKPAK_DOWNLOAD_LOCK = Lock()
@@ -301,6 +302,9 @@ class PikPakDownloadHelper(MultiVideoDownloadHelper):
             if not self._listener.name:
                 self._listener.name = f"PikPak-{details['share_id']}"
             self._listener.size = sum(entry.size for entry in files)
+            if refusal := task_size_refusal(self._listener):
+                await self._listener.on_download_error(refusal)
+                return
             if not await self._start():
                 return
             LOGGER.info(

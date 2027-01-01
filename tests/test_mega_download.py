@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import sys
 from asyncio import gather, sleep
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -71,6 +72,7 @@ def mega_dl(monkeypatch, tmp_path):
 
     task_manager.stop_duplicate_check = _no_duplicate
     task_manager.check_running_tasks = _no_queue
+    task_manager.task_size_refusal = lambda listener, size=None: None
 
     du_pkg = ModuleType("bot.helper.download")
     du_pkg.__path__ = [str(root / "bot" / "helper" / "download")]
@@ -346,6 +348,43 @@ def _helper(mega_dl, tmp_path, monkeypatch, link=None):
     helper = mega_dl.MegaDownloadHelper(listener)
     monkeypatch.setattr(mega_dl, "sleep", _no_sleep)
     return helper, listener
+
+
+async def test_an_oversized_link_is_refused_before_queueing(mega_dl, monkeypatch, tmp_path):
+    refusal = "Task is 125.00GB, over the per-task limit of 125.00GB."
+    listener = _Listener(tmp_path, {"mega": {"kind": "file"}})
+
+    @asynccontextmanager
+    async def no_gate():
+        yield
+
+    async def no_refresh():
+        return None
+
+    class _Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def gather_files(session, link):
+        return [{"name": "big.bin", "size": 5}], "big.bin", None
+
+    monkeypatch.setattr(mega_dl, "resolve_gate", no_gate)
+    monkeypatch.setattr(mega_dl, "refresh_proxy_pool", no_refresh)
+    monkeypatch.setattr(mega_dl, "get_proxy_pool", lambda: [])
+    monkeypatch.setattr(
+        mega_dl, "task_size_refusal", lambda target, size=None: refusal
+    )
+    helper = mega_dl.MegaDownloadHelper(listener)
+    monkeypatch.setattr(helper, "_session", lambda: _Session())
+    monkeypatch.setattr(helper, "_gather_files", gather_files)
+
+    await helper.add_download(str(tmp_path))
+
+    assert listener.errors == [refusal]
+    assert listener.completed is False
 
 
 async def test_single_span_file_decrypts_byte_for_byte(mega_dl, mc, tmp_path, monkeypatch):

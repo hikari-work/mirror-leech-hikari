@@ -43,6 +43,7 @@ def _stub_modules():
         "bot.helper.util.task_manager": _module(
             "bot.helper.util.task_manager",
             check_running_tasks=_check_running_tasks,
+            task_size_refusal=lambda listener, size=None: None,
         ),
         "bot.helper.telegram.message_utils": _module(
             "bot.helper.telegram.message_utils",
@@ -171,6 +172,20 @@ async def test_a_video_that_failed_is_not_sent(pornhub_dl):
     uploader = pornhub_dl.uploads.built[-1]
     assert uploader.sent == [f"{pornhub_dl.path}/Chan/b.mp4"]
     assert uploader.finalized == 1
+    assert listener.completed is False
+
+
+async def test_an_oversized_channel_is_refused_after_the_walk(pornhub_dl, monkeypatch):
+    refusal = "Task is 125.00GB, over the per-task limit of 125.00GB."
+    listener = _Listener(_channel("a.mp4"))
+    multi = sys.modules["bot.helper.download.multi_video_download"]
+    monkeypatch.setattr(
+        multi, "task_size_refusal", lambda target, size=None: refusal
+    )
+
+    await _run(pornhub_dl, listener)
+
+    assert listener.error == refusal
     assert listener.completed is False
 
 

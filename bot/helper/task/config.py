@@ -77,6 +77,7 @@ class TaskConfig(
         self.convert_video = False
         self.screen_shots = False
         self.is_cancelled = False
+        self.recovered = False
         self.force_run = False
         self.force_download = False
         self.force_upload = False

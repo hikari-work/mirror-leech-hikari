@@ -46,6 +46,7 @@ class Config:
     QUEUE_UPLOAD = 0
     USER_QUEUE_MAX = 0
     USER_QUEUE_SIZE_MAX = ""
+    TASK_SIZE_LIMIT = "125GB"
     RESOLVE_CONCURRENCY = 4
     RSS_CHAT = ""
     RSS_DELAY = 600

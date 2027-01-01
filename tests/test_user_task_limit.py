@@ -218,7 +218,7 @@ async def test_an_empty_size_cap_is_never_measured(caps, disk, monkeypatch):
 )
 def test_a_size_cap_is_read_the_way_it_is_written(monkeypatch, written, expected):
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", written)
-    assert tm._size_cap_bytes() == expected
+    assert tm._size_limit_bytes("USER_QUEUE_SIZE_MAX") == expected
 
 
 @pytest.mark.parametrize("written", ["100 elephants", "100b", "half a terabyte"])
@@ -227,7 +227,7 @@ def test_an_unreadable_size_cap_is_off_and_complains(
 ):
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", written)
     with caplog.at_level(logging.WARNING, logger="bot"):
-        assert tm._size_cap_bytes() == 0
+        assert tm._size_limit_bytes("USER_QUEUE_SIZE_MAX") == 0
     assert "which is not a size this bot understands" in caplog.text
 
 
@@ -237,7 +237,7 @@ def test_a_size_cap_of_zero_is_off_without_a_complaint(
 ):
     monkeypatch.setattr(Config, "USER_QUEUE_SIZE_MAX", written)
     with caplog.at_level(logging.WARNING, logger="bot"):
-        assert tm._size_cap_bytes() == 0
+        assert tm._size_limit_bytes("USER_QUEUE_SIZE_MAX") == 0
     assert caplog.text == ""
 
 
