@@ -128,11 +128,14 @@ class TelegramUploader:
 
     @property
     def _uses_helper(self) -> bool:
-        return (
-            TgClient.helper is not None
-            and not self._user_session
-            and bool(Config.HELPER_STAGING_CHAT)
-        )
+        if (
+            TgClient.helper is None
+            or self._user_session
+            or not Config.HELPER_STAGING_CHAT
+        ):
+            return False
+        anchor = self._sent_msg
+        return anchor is None or self._staging_chat != chat_of(anchor).id
 
     @property
     def _staging_chat(self) -> int | str:
@@ -829,10 +832,11 @@ class TelegramUploader:
         )
         attempt.key = self._pick_key(force_document, is_video, is_audio, is_image)
         anchor = self._sent_msg
+        uses_helper = self._uses_helper
         if not await self._SENDERS[attempt.key](self, cap_mono, attempt):
             attempt.aborted = True
             return False
-        if self._uses_helper and not await self._deliver_helper_upload(anchor):
+        if uses_helper and not await self._deliver_helper_upload(anchor):
             attempt.aborted = True
             return False
         attempt.key = self._batcher.classify(o_path) or attempt.key

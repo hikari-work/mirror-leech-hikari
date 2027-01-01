@@ -875,3 +875,23 @@ async def test_helper_photos_album_goes_out_from_main_bot_copies(
     ]
     assert [call.args[0] for call in delete.await_args_list] == staging
     assert uploader._sent_msg is album[-1]
+
+
+@pytest.mark.asyncio
+async def test_staging_equal_to_destination_disables_helper(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    anchor = uploader._sent_msg
+    _enable_helper(uploader_module, monkeypatch, staging=str(anchor.chat.id))
+    send_document = AsyncMock(return_value=FakeMessage(kind="document"))
+    copy_message = AsyncMock()
+    uploader._listener.client = SimpleNamespace(
+        send_document=send_document, copy_message=copy_message
+    )
+    uploader._up_path = "/tmp/task/a.bin"
+
+    await uploader._upload_file("<code>a.bin</code>", "a.bin", "/tmp/task/a.bin", True)
+
+    assert send_document.await_args.kwargs["chat_id"] == anchor.chat.id
+    copy_message.assert_not_awaited()
