@@ -45,6 +45,7 @@ class _FakeStore:
 
     async def rm_active_task(self, mid):
         self.removed.append(mid)
+        self.rows = [row for row in self.rows if row["mid"] != mid]
 
     async def get_uploaded_files(self, mid):
         return list(self.delivered.get(mid, ()))
@@ -124,7 +125,7 @@ async def test_a_row_is_forgotten_even_when_its_task_cannot_be_placed(store) -> 
 
 
 async def test_a_recovered_row_survives_for_the_next_boot(
-    store, announced, monkeypatch
+    store, announced, monkeypatch, sweep_dir
 ) -> None:
     """Dropping it on adoption left the next boot an empty ledger.
 
@@ -132,6 +133,7 @@ async def test_a_recovered_row_survives_for_the_next_boot(
     a resumed upload lost its files on the restart after it resumed.
     """
     wired = store(rows=[_row(mid=5)])
+    (sweep_dir / "5").mkdir()
     message = SimpleNamespace(id=1, chat=SimpleNamespace(id=-100))
 
     async def _rebuild(row):
@@ -140,8 +142,10 @@ async def test_a_recovered_row_survives_for_the_next_boot(
     monkeypatch.setattr(task_recovery, "_rebuild", _rebuild)
 
     await task_recovery.recover_tasks()
+    await task_recovery.recover_tasks()
 
     assert wired.removed == []
+    assert (sweep_dir / "5").is_dir()
 
 
 async def test_a_task_that_died_mid_post_processing_is_refused(store) -> None:
