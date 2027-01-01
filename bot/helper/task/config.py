@@ -70,6 +70,7 @@ class TaskConfig(
         self.extract = False
         self.compress = False
         self.select = False
+        self.select_pending = False
         self.seed = False
         self.join = False
         self.sample_video = False

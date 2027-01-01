@@ -23,10 +23,11 @@ LIMIT = 134217728000
 
 
 class _Listener:
-    def __init__(self, size=0, recovered=False, user_id=42):
+    def __init__(self, size=0, recovered=False, user_id=42, select_pending=False):
         self.size = size
         self.recovered = recovered
         self.user_id = user_id
+        self.select_pending = select_pending
         self.errors: list[str] = []
         self.name = ""
         self.is_torrent = False
@@ -195,17 +196,18 @@ async def test_direct_download_at_the_limit_proceeds(monkeypatch):
     assert built[0].contents == listener.link["contents"]
 
 
-def _torrent(tag="42", total_size=0, name="big"):
+def _torrent(tag="42", size=0, total_size=0, state="downloading", name="big"):
     return SimpleNamespace(
         tags=[tag],
-        state="downloading",
+        state=state,
         name=name,
+        size=size,
         total_size=total_size,
         hash="abc123",
     )
 
 
-async def _run_qbit_poll(monkeypatch, torrent):
+async def _run_qbit_poll(monkeypatch, torrent, listener=None):
     from bot.helper.listeners import qbit_listener as ql
 
     errors = []
@@ -236,7 +238,9 @@ async def _run_qbit_poll(monkeypatch, torrent):
     monkeypatch.setattr(ql, "qb_listener_lock", asyncio.Lock())
     monkeypatch.setattr(ql, "intervals", {"qb": ""})
     monkeypatch.setattr(
-        ql, "task_dict", {42: SimpleNamespace(listener=_Listener(size=0))}
+        ql,
+        "task_dict",
+        {42: SimpleNamespace(listener=listener or _Listener(size=0))},
     )
     monkeypatch.setattr(ql, "task_dict_lock", asyncio.Lock())
     monkeypatch.setattr(ql, "sleep", no_sleep)
@@ -247,7 +251,7 @@ async def _run_qbit_poll(monkeypatch, torrent):
 
 async def test_qbit_refuses_a_torrent_whose_metadata_exceeds_the_limit(monkeypatch):
     monkeypatch.setattr(Config, "TASK_SIZE_LIMIT", "125GB")
-    tor = _torrent(total_size=LIMIT + 1)
+    tor = _torrent(size=LIMIT + 1, total_size=LIMIT + 1)
 
     errors = await _run_qbit_poll(monkeypatch, tor)
 
@@ -259,9 +263,41 @@ async def test_qbit_refuses_a_torrent_whose_metadata_exceeds_the_limit(monkeypat
 
 async def test_qbit_admits_a_torrent_at_the_limit(monkeypatch):
     monkeypatch.setattr(Config, "TASK_SIZE_LIMIT", "125GB")
-    tor = _torrent(total_size=LIMIT)
+    tor = _torrent(size=LIMIT, total_size=LIMIT)
 
     assert await _run_qbit_poll(monkeypatch, tor) == []
+
+
+async def test_qbit_measures_the_limit_on_selected_files(monkeypatch):
+    monkeypatch.setattr(Config, "TASK_SIZE_LIMIT", "125GB")
+    tor = _torrent(size=LIMIT, total_size=1_800_000_000_000)
+
+    assert await _run_qbit_poll(monkeypatch, tor) == []
+
+
+async def test_qbit_defers_the_limit_while_file_selection_is_pending(monkeypatch):
+    monkeypatch.setattr(Config, "TASK_SIZE_LIMIT", "125GB")
+    tor = _torrent(size=LIMIT + 1, total_size=LIMIT + 1, state="stoppedDL")
+
+    errors = await _run_qbit_poll(
+        monkeypatch, tor, _Listener(size=0, select_pending=True)
+    )
+
+    assert errors == []
+
+
+async def test_qbit_refuses_after_selection_is_confirmed(monkeypatch):
+    monkeypatch.setattr(Config, "TASK_SIZE_LIMIT", "125GB")
+    tor = _torrent(size=LIMIT + 1, total_size=1_800_000_000_000)
+
+    errors = await _run_qbit_poll(
+        monkeypatch, tor, _Listener(size=0, select_pending=False)
+    )
+
+    assert len(errors) == 1
+    refusal, tor_info = errors[0]
+    assert tor_info is tor
+    assert "over the per-task limit of 125.00GB" in refusal
 
 
 async def _run_aria2_started(monkeypatch, total_length):

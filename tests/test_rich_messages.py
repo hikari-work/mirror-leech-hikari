@@ -572,3 +572,69 @@ async def test_select_belongs_to_the_task_owner(callback_world):
     await file_selector.select_callback(query)
 
     assert query.answers == [("This task is not for you!", True)]
+
+
+class _SelectableTask:
+    def __init__(self):
+        self.listener = SimpleNamespace(
+            user_id=7, select=False, select_pending=False, is_qbit=True
+        )
+        self.queued = False
+
+    async def update(self):
+        return None
+
+    async def status(self):
+        return MirrorStatus.STATUS_DOWNLOAD
+
+    def name(self):
+        return "a-file.mkv"
+
+    def hash(self):
+        return "a" * 30
+
+
+async def test_select_callback_marks_selection_pending(callback_world, monkeypatch):
+    task = _SelectableTask()
+    callback_world.task = task
+
+    async def stop(hashes):
+        return None
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(
+        file_selector,
+        "TorrentManager",
+        SimpleNamespace(
+            qbittorrent=SimpleNamespace(torrents=SimpleNamespace(stop=stop))
+        ),
+    )
+    monkeypatch.setattr(file_selector, "send_message", nothing)
+    monkeypatch.setattr(file_selector, "bt_selection_buttons", lambda id_: None)
+    query = _Query("sel select g1", user_id=7)
+
+    await file_selector.select_callback(query)
+
+    assert task.listener.select is True
+    assert task.listener.select_pending is True
+
+
+async def test_confirm_selection_done_clears_selection_pending(
+    callback_world, monkeypatch
+):
+    task = SimpleNamespace(
+        listener=SimpleNamespace(user_id=7, select_pending=True)
+    )
+    callback_world.task = task
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(file_selector, "send_status_message", nothing)
+    query = _Query("sel done g1 abc", user_id=7)
+
+    await file_selector.confirm_selection.__wrapped__(None, query)
+
+    assert task.listener.select_pending is False

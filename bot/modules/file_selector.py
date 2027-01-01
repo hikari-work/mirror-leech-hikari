@@ -65,6 +65,7 @@ async def select(_, message):
                         f"{e} Error in pause, this mostly happens after abuse aria2"
                     )
         task.listener.select = True
+        task.listener.select_pending = True
     except Exception:
         await send_message(message, "This is not a bittorrent task!")
         return
@@ -123,6 +124,7 @@ async def select_callback(query):
                         f"{e} Error in pause, this mostly happens after abuse aria2"
                     )
         task.listener.select = True
+        task.listener.select_pending = True
     except Exception:
         await query.answer("This is not a bittorrent task!", show_alert=True)
         return
@@ -191,5 +193,6 @@ async def confirm_selection(_, query):
                         LOGGER.error(
                             f"{e} Error in resume, this mostly happens after abuse aria2. Try to use select cmd again!"
                         )
+        task.listener.select_pending = False
         await send_status_message(message)
         await delete_message(message)

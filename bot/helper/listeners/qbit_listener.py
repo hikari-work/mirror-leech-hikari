@@ -134,9 +134,13 @@ async def _qb_listener():
                         continue
                     async with task_dict_lock:
                         status = task_dict.get(int(tag)) if tag.isdigit() else None
-                    if status is not None and (
-                        refusal := task_size_refusal(
-                            status.listener, tor_info.total_size or 0
+                    if (
+                        status is not None
+                        and not status.listener.select_pending
+                        and (
+                            refusal := task_size_refusal(
+                                status.listener, tor_info.size or 0
+                            )
                         )
                     ):
                         LOGGER.info(f"Cancelling oversized torrent: {tor_info.name}")

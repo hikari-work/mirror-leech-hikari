@@ -130,6 +130,7 @@ async def add_qb_torrent(listener, path, ratio, seed_time):
 
         async with task_dict_lock:
             task_dict[listener.mid] = QbittorrentStatus(listener, queued=add_to_queue)
+        listener.select_pending = bool(Config.BASE_URL and listener.select)
         await on_download_start(qbit_tag(listener.mid))
 
         if add_to_queue:
@@ -166,6 +167,7 @@ async def add_qb_torrent(listener, path, ratio, seed_time):
                 LOGGER.info(
                     f"Start Queued Download from Qbittorrent: {tor_info.name} - Hash: {ext_hash}"
                 )
+            listener.select_pending = False
             await on_download_start(qbit_tag(listener.mid))
             await TorrentManager.qbittorrent.torrents.start([ext_hash])
     except (ClientError, TimeoutError, Exception, AQError) as e:
