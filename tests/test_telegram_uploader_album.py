@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import sys
 from pathlib import Path
@@ -343,6 +344,143 @@ def _make_uploader(uploader_module, calls):
     uploader._files_links = True
     uploader._batcher.enabled = True
     return uploader, calls_by_id
+
+
+@pytest.mark.asyncio
+async def test_prepared_video_send_skips_probe_and_thumbnail(uploader_module):
+    uploader, _ = _make_uploader(uploader_module, [])
+    media_utils = sys.modules["bot.helper.util.media_utils"]
+    media_utils.get_media_info.reset_mock()
+    media_utils.get_video_thumbnail.reset_mock()
+    attempt = uploader_module._Attempt(None)
+    attempt.prepared = True
+    attempt.is_video = True
+    attempt.duration = 42
+    send_video = AsyncMock(return_value=FakeMessage("video"))
+    uploader._listener.client.send_video = send_video
+
+    assert await uploader._send_as_video("<code>a.mp4</code>", attempt) is True
+
+    kwargs = send_video.await_args.kwargs
+    assert kwargs["duration"] == 42
+    assert kwargs["thumb"] is None
+    media_utils.get_media_info.assert_not_awaited()
+    media_utils.get_video_thumbnail.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_two_media_files_upload_at_once_one_per_bot(uploader_module, monkeypatch):
+    """Main bot + helper bot carry the bytes of two files side by side, and the
+    album still keeps the order the files were committed in."""
+    calls = []
+    uploader, calls_by_id = _make_uploader(uploader_module, calls)
+    config = sys.modules["bot.core.config_manager"].Config
+    monkeypatch.setattr(config, "HELPER_STAGING_CHAT", "-100555")
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    helper = _make_client(calls_by_id, None)
+    main = uploader._listener.client
+    monkeypatch.setattr(tg_client, "helper", helper)
+    in_flight = [0]
+    peak = [0]
+    gate = asyncio.Event()
+    chat_ids = []
+    captions = {}
+
+    def sender(owner):
+        async def send(chat_id, caption=None, reply_parameters=None, **kwargs):
+            chat_ids.append(chat_id)
+            in_flight[0] += 1
+            peak[0] = max(peak[0], in_flight[0])
+            if in_flight[0] == 2:
+                gate.set()
+            try:
+                await asyncio.wait_for(gate.wait(), timeout=2)
+            finally:
+                in_flight[0] -= 1
+            msg = FakeMessage(
+                "video",
+                caption=caption,
+                reply_to_message_id=(
+                    reply_parameters.message_id if reply_parameters else None
+                ),
+                registry=calls_by_id,
+            )
+            msg._client = owner
+            captions[msg.id] = caption
+            return msg
+
+        return send
+
+    helper.send_video = sender(helper)
+    main.send_video = sender(main)
+
+    async def copy_message(chat_id, reply_parameters=None, **kwargs):
+        msg = FakeMessage(
+            "video",
+            caption=captions.get(kwargs.get("message_id")),
+            reply_to_message_id=(
+                reply_parameters.message_id if reply_parameters else None
+            ),
+            registry=calls_by_id,
+        )
+        msg._client = main
+        return msg
+
+    main.copy_message = copy_message
+    anchor = uploader._sent_msg
+
+    def prep(name):
+        prepared = uploader_module._Prepared(f"/tmp/task/{name}", 10)
+        prepared.is_video = True
+        prepared.duration = 5
+        return prepared
+
+    await uploader._upload_wave(
+        [
+            ("1.mp4", "/tmp/task", "/tmp/task/1.mp4", prep("1.mp4")),
+            ("2.mp4", "/tmp/task", "/tmp/task/2.mp4", prep("2.mp4")),
+        ]
+    )
+
+    assert peak[0] == 2, "both sends must be in flight at the same time"
+    assert anchor.chat.id in chat_ids
+    assert -100555 in chat_ids
+    written = uploader_module.database.add_uploaded_file.await_args_list
+    assert [call.args[1] for call in written] == ["1.mp4", "2.mp4"]
+    assert [call.args[2] for call in written] == [1, 2]
+    assert len(uploader._batcher._album_msgs) == 2
+    await uploader._batcher.send_album()
+    album = [call for call in calls if call[0] == "send_media_group"]
+    assert len(album) == 1
+    assert [media.caption for media in album[0][1]] == [
+        "<code>1.mp4</code>",
+        "<code>2.mp4</code>",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_wave_with_a_zero_byte_file_sends_the_other_one(uploader_module):
+    uploader, _ = _make_uploader(uploader_module, [])
+    send_video = AsyncMock(return_value=FakeMessage("video"))
+    uploader._listener.client.send_video = send_video
+
+    def prep(name, size):
+        prepared = uploader_module._Prepared(f"/tmp/task/{name}", size)
+        prepared.is_video = True
+        prepared.duration = 5
+        return prepared
+
+    await uploader._upload_wave(
+        [
+            ("empty.mp4", "/tmp/task", "/tmp/task/empty.mp4", prep("empty.mp4", 0)),
+            ("ok.mp4", "/tmp/task", "/tmp/task/ok.mp4", prep("ok.mp4", 10)),
+        ]
+    )
+
+    assert uploader._corrupted == 1
+    assert send_video.await_count == 1
+    written = uploader_module.database.add_uploaded_file.await_args_list
+    assert [call.args[1] for call in written] == ["ok.mp4"]
 
 
 @pytest.mark.asyncio

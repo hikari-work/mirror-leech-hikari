@@ -406,6 +406,36 @@ async def test_a_fresh_task_sends_everything_it_finds(
     assert sent == ["a.mkv", "b.mkv"]
 
 
+async def test_the_next_file_is_probed_while_the_current_one_uploads(
+    uploader_module, store, tree
+) -> None:
+    """Option 2: the probe and thumbnail of the next file run during the send
+    of the current one, instead of leaving the link idle between files."""
+    import asyncio
+
+    path = tree("a.mkv", "b.mkv")
+    uploader = _uploader(uploader_module, path)
+    started: list[str] = []
+    observed: dict[str, list[str]] = {}
+
+    async def prep(file_, f_path):
+        started.append(file_)
+        await asyncio.sleep(0)
+        return None
+
+    async def upload_one(file_, dirpath, f_path):
+        observed[file_] = list(started)
+
+    uploader._prep_media = prep
+    uploader._upload_one = upload_one
+
+    await uploader.upload()
+
+    assert "b.mkv" in observed["a.mkv"], (
+        "b.mkv must already be probed while a.mkv is being uploaded"
+    )
+
+
 async def test_a_checkpoint_names_the_file_by_its_path_inside_the_task(
     uploader_module, store
 ) -> None:

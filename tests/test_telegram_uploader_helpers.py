@@ -767,6 +767,16 @@ async def test_without_helper_main_bot_sends_to_destination_and_does_not_copy(
     copy_message.assert_not_awaited()
 
 
+def test_single_files_alternate_between_both_bots(uploader_module, monkeypatch):
+    uploader = _make_uploader(uploader_module)
+    helper = _enable_helper(uploader_module, monkeypatch)
+    main = uploader._listener.client
+    first = uploader._route_client(uploader._sent_msg)
+    second = uploader._route_client(uploader._sent_msg)
+    assert {id(first[0]), id(second[0])} == {id(helper), id(main)}
+    assert sorted([first[1], second[1]]) == [False, True]
+
+
 def test_user_session_overrides_helper(uploader_module, monkeypatch):
     uploader = _make_uploader(uploader_module)
     _enable_helper(uploader_module, monkeypatch)

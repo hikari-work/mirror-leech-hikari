@@ -58,6 +58,11 @@ class MediaGroupBatcher:
         """True while anything is still being held back."""
         return self._holding or bool(self._album_msgs)
 
+    @property
+    def album_count(self):
+        """How many photos/videos are waiting to go out as one album."""
+        return len(self._album_msgs)
+
     def classify(self, o_path):
         """The media bucket the message just sent belongs to, or None.
 

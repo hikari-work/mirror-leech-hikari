@@ -162,6 +162,19 @@ async def test_small_file_falls_back(tmp_path, fallback):
     assert fallback == [(str(path), None, 0)]
 
 
+async def test_a_two_mib_file_uses_the_pool_by_default(tmp_path, fallback):
+    """The default threshold is 1 MiB, so a small video is no longer a single
+    connection upload."""
+    path = _write(tmp_path, 2 * 1024 * 1024)
+    sessions = _make_sessions(2)
+    client = _Client(sessions=list(sessions))
+
+    result = await fast_upload._save_file(client, str(path))
+
+    assert result.parts == 4
+    assert not fallback, "a 2 MiB file must take the fast path"
+
+
 async def test_file_exactly_at_the_threshold_falls_back(tmp_path, fallback, tiny):
     """The boundary is kurigram's: at 10 MiB a file still carries an md5."""
     path = _write(tmp_path, fast_upload._BIG_FILE)
