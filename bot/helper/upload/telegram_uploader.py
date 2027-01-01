@@ -55,6 +55,11 @@ if TYPE_CHECKING:
 
 LOGGER = getLogger(__name__)
 
+_HELPER_COPY_ATTEMPTS = 4
+
+_HELPER_COPY_DELAY = 0.5
+
+
 class _Attempt:
     """Mutable state of one send, shared between the sender and its wrapper.
 
@@ -92,6 +97,7 @@ class TelegramUploader:
         self._lprefix = ""
         self._is_private = False
         self._sent_msg: Message | None = None
+        self._dest_chat: int | str | None = None
         self._user_session = self._listener.user_transmission
         self._error = ""
         self._base_msg = None
@@ -256,7 +262,12 @@ class TelegramUploader:
                     return False
         else:
             self._sent_msg = self._listener.message
+        self._remember_destination()
         return True
+
+    def _remember_destination(self) -> None:
+        if self._sent_msg is not None:
+            self._dest_chat = chat_of(self._sent_msg).id
 
     async def _prepare_file(self, file_, dirpath):
         if self._lprefix:
@@ -812,23 +823,62 @@ class TelegramUploader:
             return "audios"
         return "photos"
 
+    def _copy_target_args(self, anchor: Message | None) -> dict[str, Any]:
+        """Where the helper copy lands, never derived from a staging message."""
+        if self._dest_chat is None or (
+            anchor is not None and chat_of(anchor).id == self._dest_chat
+        ):
+            return self._reply_args(anchor)
+        return {
+            "chat_id": self._dest_chat,
+            "message_thread_id": getattr(self._listener, "chat_thread_id", None),
+        }
+
     async def _deliver_helper_upload(self, anchor: Message | None) -> bool:
-        """Copy a staging upload into the destination with the main bot."""
+        """Copy a staging upload into the destination with the main bot.
+
+        The staging message is posted by the helper bot, and the main bot can
+        briefly read it back as empty right after it lands. Retry the copy a
+        few times rather than fail the file. Restore ``_sent_msg`` to the
+        destination anchor before copying: a failed copy must not leave it
+        pointing at the staging message, because ``_uses_helper`` compares
+        that chat to the staging chat.
+        """
         uploaded = self.anchor
+        self._sent_msg = anchor
         try:
-            copied = await self._pacer.guard(
-                self._listener.client.copy_message,
-                **self._reply_args(anchor),
-                from_chat_id=self._staging_chat,
-                message_id=uploaded.id,
-                disable_notification=True,
-            )
+            copied = await self._copy_helper_message(anchor, uploaded)
         finally:
             await delete_message(uploaded)
         if copied is None:
             return False
         self._sent_msg = copied
         return True
+
+    async def _copy_helper_message(
+        self, anchor: Message | None, uploaded: Message
+    ) -> Message | None:
+        args = self._copy_target_args(anchor)
+        error: ValueError | None = None
+        for attempt in range(_HELPER_COPY_ATTEMPTS):
+            if attempt:
+                await sleep(_HELPER_COPY_DELAY * attempt)
+            try:
+                copied = await self._pacer.guard(
+                    self._listener.client.copy_message,
+                    **args,
+                    from_chat_id=self._staging_chat,
+                    message_id=uploaded.id,
+                    disable_notification=True,
+                )
+            except ValueError as e:
+                error = e
+                copied = None
+            if copied is not None:
+                return copied
+            if self._listener.is_cancelled:
+                return None
+        raise error or RuntimeError("helper upload could not be copied to destination")
 
     async def _send_one(self, cap_mono, file, o_path, force_document, attempt):
         """Send one file. Returns False if cancellation cut the send short."""

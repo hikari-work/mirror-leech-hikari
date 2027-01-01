@@ -803,9 +803,12 @@ async def test_cancelled_helper_copy_aborts_the_send(uploader_module, monkeypatc
     uploader._listener.client = SimpleNamespace(copy_message=copy_message)
     delete = AsyncMock()
     monkeypatch.setattr(uploader_module, "delete_message", delete)
-    uploader._pacer = SimpleNamespace(
-        guard=AsyncMock(return_value=None), pace=AsyncMock()
-    )
+
+    async def _cancel(*_args, **_kwargs):
+        uploader._listener.is_cancelled = True
+        return None
+
+    uploader._pacer = SimpleNamespace(guard=_cancel, pace=AsyncMock())
     uploader._up_path = "/tmp/task/a.bin"
     attempt = uploader_module._Attempt(None)
 
@@ -817,6 +820,73 @@ async def test_cancelled_helper_copy_aborts_the_send(uploader_module, monkeypatc
     assert attempt.aborted is True
     copy_message.assert_not_awaited()
     delete.assert_awaited_once_with(staging)
+
+
+@pytest.mark.asyncio
+async def test_helper_copy_retries_when_staging_message_is_not_readable_yet(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    _enable_helper(uploader_module, monkeypatch)
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    anchor = uploader._sent_msg
+    staging = FakeMessage(kind="document")
+    monkeypatch.setattr(
+        tg_client,
+        "helper",
+        SimpleNamespace(send_document=AsyncMock(return_value=staging)),
+    )
+    copied = FakeMessage(kind="document")
+    copy_message = AsyncMock(
+        side_effect=[ValueError("Can't copy this message"), copied]
+    )
+    uploader._listener.client = SimpleNamespace(copy_message=copy_message)
+    monkeypatch.setattr(uploader_module, "sleep", AsyncMock())
+    delete = AsyncMock()
+    monkeypatch.setattr(uploader_module, "delete_message", delete)
+    uploader._up_path = "/tmp/task/a.bin"
+
+    await uploader._upload_file("<code>a.bin</code>", "a.bin", "/tmp/task/a.bin", True)
+
+    assert copy_message.await_count == 2
+    assert uploader._sent_msg is copied
+    delete.assert_awaited_once_with(staging)
+    assert copy_message.await_args.kwargs["chat_id"] == anchor.chat.id
+
+
+@pytest.mark.asyncio
+async def test_failed_helper_copy_restores_the_destination_anchor(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    _enable_helper(uploader_module, monkeypatch)
+    anchor = uploader._sent_msg
+    staging = FakeMessage(kind="document")
+    uploader._sent_msg = staging
+    copy_message = AsyncMock(side_effect=ValueError("Can't copy this message"))
+    uploader._listener.client = SimpleNamespace(copy_message=copy_message)
+    monkeypatch.setattr(uploader_module, "sleep", AsyncMock())
+    delete = AsyncMock()
+    monkeypatch.setattr(uploader_module, "delete_message", delete)
+
+    with pytest.raises(ValueError):
+        await uploader._deliver_helper_upload(anchor)
+
+    assert uploader._sent_msg is anchor
+    assert uploader._uses_helper is True
+    assert copy_message.await_args.kwargs["chat_id"] == anchor.chat.id
+    delete.assert_awaited_once_with(staging)
+
+
+def test_helper_copy_targets_stored_destination_not_the_anchor(uploader_module):
+    uploader = _make_uploader(uploader_module)
+    uploader._dest_chat = -100777
+    staging = FakeMessage(kind="document")
+
+    args = uploader._copy_target_args(staging)
+
+    assert args["chat_id"] == -100777
+    assert "reply_parameters" not in args
 
 
 @pytest.mark.asyncio
