@@ -68,7 +68,7 @@ def bypass_cmd(monkeypatch):
     talks to, so a test can assert on what the user was actually shown.
     """
     stubs = SimpleNamespace(
-        bypass_shortener=MagicMock(return_value=None),
+        bypass_shortener_targets=MagicMock(return_value=None),
         is_scrape_target=MagicMock(return_value=False),
         bypass_scrape=AsyncMock(return_value=("Thread", [], 3)),
         send_message=AsyncMock(),
@@ -110,7 +110,7 @@ def bypass_cmd(monkeypatch):
     dispatcher_mod.is_scrape_target = stubs.is_scrape_target
 
     shortener_mod = ModuleType(f"{_DU}.url_shortener_bypass")
-    shortener_mod.bypass_shortener = stubs.bypass_shortener
+    shortener_mod.bypass_shortener_targets = stubs.bypass_shortener_targets
 
     message_utils = ModuleType("bot.helper.telegram.message_utils")
     message_utils.send_message = stubs.send_message
@@ -162,13 +162,13 @@ def test_is_scrape_target(dispatcher):
 
 async def test_shortlink_answered_with_target(bypass_cmd):
     module, stubs = bypass_cmd
-    stubs.bypass_shortener.return_value = "https://mega.nz/file/abc#key"
+    stubs.bypass_shortener_targets.return_value = ["https://mega.nz/file/abc#key"]
 
     await module.bypass_scrape_cmd(
         MagicMock(), _message("/bypass https://linkvertise.com/12345/slug")
     )
 
-    stubs.bypass_shortener.assert_any_call(
+    stubs.bypass_shortener_targets.assert_any_call(
         "https://linkvertise.com/12345/slug"
     )
     assert "https://mega.nz/file/abc#key" in _shown(stubs.edit_message)[-1]
@@ -178,17 +178,17 @@ async def test_shortlink_answered_with_target(bypass_cmd):
 async def test_nested_shortlinks_are_followed_to_the_end(bypass_cmd):
     module, stubs = bypass_cmd
     chain = {
-        "https://linkvertise.com/1/first": "https://ouo.io/second",
-        "https://ouo.io/second": "https://linkvertise.com/2/third",
-        "https://linkvertise.com/2/third": "https://mega.nz/file/abc#key",
+        "https://linkvertise.com/1/first": ["https://ouo.io/second"],
+        "https://ouo.io/second": ["https://linkvertise.com/2/third"],
+        "https://linkvertise.com/2/third": ["https://mega.nz/file/abc#key"],
     }
-    stubs.bypass_shortener.side_effect = chain.get
+    stubs.bypass_shortener_targets.side_effect = chain.get
 
     await module.bypass_scrape_cmd(
         MagicMock(), _message("/bypass https://linkvertise.com/1/first")
     )
 
-    assert stubs.bypass_shortener.call_count == 4
+    assert stubs.bypass_shortener_targets.call_count == 4
     assert "https://mega.nz/file/abc#key" in _shown(stubs.edit_message)[-1]
     stubs.bypass_scrape.assert_not_awaited()
 
@@ -202,12 +202,12 @@ async def test_chain_failure_shows_the_last_resolved_link(bypass_cmd):
 
     def _resolve(link):
         if link in chain:
-            return chain[link]
+            return [chain[link]]
         raise _DirectDownloadLinkException(
             "ERROR: ouo bypass failed: Content Not Found."
         )
 
-    stubs.bypass_shortener.side_effect = _resolve
+    stubs.bypass_shortener_targets.side_effect = _resolve
 
     await module.bypass_scrape_cmd(
         MagicMock(), _message("/bypass https://linkvertise.com/1/first")
@@ -224,23 +224,23 @@ async def test_chain_failure_shows_the_last_resolved_link(bypass_cmd):
 async def test_shortlink_cycle_stops_at_the_last_hop(bypass_cmd):
     module, stubs = bypass_cmd
     chain = {
-        "https://linkvertise.com/1/a": "https://ouo.io/b",
-        "https://ouo.io/b": "https://linkvertise.com/1/a",
+        "https://linkvertise.com/1/a": ["https://ouo.io/b"],
+        "https://ouo.io/b": ["https://linkvertise.com/1/a"],
     }
-    stubs.bypass_shortener.side_effect = chain.__getitem__
+    stubs.bypass_shortener_targets.side_effect = chain.__getitem__
 
     await module.bypass_scrape_cmd(
         MagicMock(), _message("/bypass https://linkvertise.com/1/a")
     )
 
-    assert stubs.bypass_shortener.call_count == 2
+    assert stubs.bypass_shortener_targets.call_count == 2
     assert "https://linkvertise.com/1/a" in _shown(stubs.edit_message)[-1]
     stubs.bypass_scrape.assert_not_awaited()
 
 
 async def test_shortlink_target_is_html_escaped(bypass_cmd):
     module, stubs = bypass_cmd
-    stubs.bypass_shortener.return_value = "https://host/f?a=1&b=2"
+    stubs.bypass_shortener_targets.return_value = ["https://host/f?a=1&b=2"]
 
     await module.bypass_scrape_cmd(MagicMock(), _message("/bypass https://ouo.io/x"))
 
@@ -250,7 +250,7 @@ async def test_shortlink_target_is_html_escaped(bypass_cmd):
 
 async def test_shortlink_onto_thread_continues_into_page_prompt(bypass_cmd):
     module, stubs = bypass_cmd
-    stubs.bypass_shortener.return_value = "https://semprot.com/threads/foo.1/"
+    stubs.bypass_shortener_targets.return_value = ["https://semprot.com/threads/foo.1/"]
     stubs.is_scrape_target.side_effect = (
         lambda url: url == "https://semprot.com/threads/foo.1/"
     )
@@ -272,7 +272,7 @@ async def test_shortlink_onto_thread_continues_into_page_prompt(bypass_cmd):
 
 async def test_shortlink_failure_is_reported(bypass_cmd):
     module, stubs = bypass_cmd
-    stubs.bypass_shortener.side_effect = _DirectDownloadLinkException(
+    stubs.bypass_shortener_targets.side_effect = _DirectDownloadLinkException(
         "ERROR: linkvertise bypass failed: Content Not Found."
     )
 
@@ -299,7 +299,7 @@ async def test_plain_thread_url_skips_the_shortener(bypass_cmd):
         MagicMock(), _message("/bypass https://semprot.com/threads/foo.1/ vidara.to")
     )
 
-    stubs.bypass_shortener.assert_not_called()
+    stubs.bypass_shortener_targets.assert_not_called()
     stubs.bypass_scrape.assert_awaited_once_with(
         "https://semprot.com/threads/foo.1/", "1", "vidara.to"
     )
@@ -309,7 +309,7 @@ async def test_shortlink_answer_shows_source_destination_and_duration(
     bypass_cmd, monkeypatch
 ):
     module, stubs = bypass_cmd
-    stubs.bypass_shortener.return_value = "https://mega.nz/file/abc#key"
+    stubs.bypass_shortener_targets.return_value = ["https://mega.nz/file/abc#key"]
     ticks = iter([100.0, 117.0])
     monkeypatch.setattr(module, "monotonic", lambda: next(ticks), raising=False)
 
@@ -342,5 +342,34 @@ async def test_plain_non_semprot_link_is_answered_with_itself(bypass_cmd, monkey
         "https://mega.nz/file/abc#key\n\n"
         "<b>Destination:</b>\n"
         "https://mega.nz/file/abc#key\n\n"
+        "<b>Duration:</b> 5s"
+    )
+
+
+async def test_paste_links_are_all_answered_and_chain_stops(bypass_cmd, monkeypatch):
+    module, stubs = bypass_cmd
+    link = "https://linkvertise.com/337950/773194/dynamic/?r=x"
+    chain = {
+        link: ["https://rentry.co/zkov8r34?hash=x"],
+        "https://rentry.co/zkov8r34?hash=x": [
+            "https://www.gigafans.net",
+            "https://mega.nz/folder/rXZgCZxA#key",
+            "https://t.me/gigafans1",
+        ],
+    }
+    stubs.bypass_shortener_targets.side_effect = chain.get
+    ticks = iter([100.0, 105.0])
+    monkeypatch.setattr(module, "monotonic", lambda: next(ticks), raising=False)
+
+    await module.bypass_scrape_cmd(MagicMock(), _message(f"/bypass {link}"))
+
+    assert stubs.bypass_shortener_targets.call_count == 2
+    stubs.bypass_scrape.assert_not_awaited()
+    assert _shown(stubs.edit_message)[-1] == (
+        f"<b>Source:</b>\n{link}\n\n"
+        "<b>Destination:</b>\n"
+        "https://www.gigafans.net\n"
+        "https://mega.nz/folder/rXZgCZxA#key\n"
+        "https://t.me/gigafans1\n\n"
         "<b>Duration:</b> 5s"
     )

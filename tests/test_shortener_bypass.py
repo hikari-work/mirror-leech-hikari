@@ -212,6 +212,32 @@ def test_linkvertise_paste_content_yields_first_url(shortener):
     assert result == "https://pixeldrain.com/u/xyz"
 
 
+def test_linkvertise_paste_returns_all_links(shortener):
+    mock_cls, _session, _calls = _mock_session(
+        (
+            200,
+            {
+                "success": True,
+                "url": "[](https://www.gigafans.net)\n"
+                "[https://mega.nz/folder/rXZgCZxA#uMTWkiXF5aASUxkwHTx1rg]"
+                "(https://mega.nz/folder/rXZgCZxA#uMTWkiXF5aASUxkwHTx1rg)\n"
+                "[OPEN](https://t.me/gigafans1)\n"
+                "[](https://www.gigafans.net)",
+            },
+        )
+    )
+    with patch.object(shortener, "Session", mock_cls):
+        targets = shortener.bypass_shortener_targets("https://linkvertise.com/1/paste")
+        first = shortener.bypass_shortener("https://linkvertise.com/1/paste")
+
+    assert targets == [
+        "https://www.gigafans.net",
+        "https://mega.nz/folder/rXZgCZxA#uMTWkiXF5aASUxkwHTx1rg",
+        "https://t.me/gigafans1",
+    ]
+    assert first == "https://www.gigafans.net"
+
+
 def test_linkvertise_paste_without_url_reports_content(shortener):
     mock_cls, _session, _calls = _mock_session(
         (200, {"success": True, "url": "just some notes"})

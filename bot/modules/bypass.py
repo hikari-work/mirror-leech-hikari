@@ -10,7 +10,7 @@ from ..helper.download.bypass_dispatcher import (
     bypass_scrape,
     is_scrape_target,
 )
-from ..helper.download.url_shortener_bypass import bypass_shortener
+from ..helper.download.url_shortener_bypass import bypass_shortener_targets
 from ..helper.telegram.conversation import wait_for_reply
 from ..helper.telegram.message_utils import (
     delete_message,
@@ -25,13 +25,14 @@ _PAGE_TIMEOUT = 120
 _MAX_BYPASS_HOPS = 10
 
 
-def _bypassed_text(source: str, target: str, seconds: float) -> str:
+def _bypassed_text(source: str, targets: list[str], seconds: float) -> str:
     """The chat body answering a shortlink: where it came from, where it went,
     and how long the walk took."""
     return (
         f"<b>Source:</b>\n{escape(source)}\n\n"
-        f"<b>Destination:</b>\n{escape(target)}\n\n"
-        f"<b>Duration:</b> {seconds:.0f}s"
+        "<b>Destination:</b>\n"
+        + "\n".join(escape(t) for t in targets)
+        + f"\n\n<b>Duration:</b> {seconds:.0f}s"
     )
 
 
@@ -59,7 +60,7 @@ async def _ask_reply(client, message, user_id):
     return await wait_for_reply(client, message, user_id, _PAGE_TIMEOUT)
 
 
-async def _resolve_shortlink(status, link):
+async def _resolve_shortlink(status, link) -> tuple[list[str], bool]:
     """Walk nested shortlinks until the gateway stops recognising them.
 
     A chain such as linkvertise -> ouo -> linkvertise -> mega is followed to the
@@ -68,9 +69,10 @@ async def _resolve_shortlink(status, link):
     of the chain. When a later hop fails, the last URL the gateway did resolve
     is answered instead of the error, so a partially walked chain still gives
     the user something. A cycle or an over-long chain stops the same way. A
-    first-hop None answers the link itself.
+    first-hop None answers the link itself. A paste response carrying several
+    URLs ends the chain and returns all of them.
 
-    Returns (link, done). ``done`` means the user has already been answered and
+    Returns (links, done). ``done`` means the user has already been answered and
     there is nothing left to scrape: either the chain ended at a plain URL, it
     failed on the first hop, or the input is not a shortlink the gateway
     recognises. ``done`` is False only when the chain ended at a thread the
@@ -78,39 +80,41 @@ async def _resolve_shortlink(status, link):
     """
     started = monotonic()
     if is_scrape_target(link):
-        return link, False
+        return [link], False
 
     current = link
     seen = {link}
     while True:
         try:
-            target = await sync_to_async(bypass_shortener, current)
+            targets = await sync_to_async(bypass_shortener_targets, current)
         except DirectDownloadLinkException as e:
             if current == link:
                 await edit_message(status, str(e))
-                return link, True
+                return [link], True
             await edit_message(
-                status, _bypassed_text(link, current, monotonic() - started)
+                status, _bypassed_text(link, [current], monotonic() - started)
             )
-            return current, True
+            return [current], True
 
-        if target is None:
-            if current == link:
-                await edit_message(
-                    status, _bypassed_text(link, link, monotonic() - started)
-                )
-                return link, True
+        if targets is None:
+            destination = link if current == link else current
             await edit_message(
-                status, _bypassed_text(link, current, monotonic() - started)
+                status, _bypassed_text(link, [destination], monotonic() - started)
             )
-            return current, True
+            return [destination], True
+        if len(targets) > 1:
+            await edit_message(
+                status, _bypassed_text(link, targets, monotonic() - started)
+            )
+            return targets, True
+        target = targets[0]
         if is_scrape_target(target):
-            return target, False
+            return [target], False
         if target in seen or len(seen) >= _MAX_BYPASS_HOPS:
             await edit_message(
-                status, _bypassed_text(link, target, monotonic() - started)
+                status, _bypassed_text(link, [target], monotonic() - started)
             )
-            return target, True
+            return [target], True
 
         seen.add(target)
         current = target
@@ -157,9 +161,10 @@ async def bypass_scrape_cmd(client, message):
 
     status = await send_message(message, "Bypassing link...")
 
-    link, done = await _resolve_shortlink(status, link)
+    links, done = await _resolve_shortlink(status, link)
     if done:
         return
+    link = links[0]
 
     probe_page = "1"
     await edit_message(status, "Fetching thread info...")
