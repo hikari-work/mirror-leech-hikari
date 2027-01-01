@@ -817,3 +817,61 @@ async def test_cancelled_helper_copy_aborts_the_send(uploader_module, monkeypatc
     assert attempt.aborted is True
     copy_message.assert_not_awaited()
     delete.assert_awaited_once_with(staging)
+
+
+@pytest.mark.asyncio
+async def test_helper_photos_album_goes_out_from_main_bot_copies(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    _enable_helper(uploader_module, monkeypatch)
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    staging = [FakeMessage(kind="photo"), FakeMessage(kind="photo")]
+    send_photo = AsyncMock(side_effect=staging)
+    monkeypatch.setattr(tg_client, "helper", SimpleNamespace(send_photo=send_photo))
+    copies = [FakeMessage(kind="photo"), FakeMessage(kind="photo")]
+    album = [FakeMessage(kind="photo"), FakeMessage(kind="photo")]
+    for msg in copies:
+        msg.reply_to_message_id = None
+    client = type(
+        "Client",
+        (),
+        {
+            "copy_message": AsyncMock(side_effect=copies),
+            "send_media_group": AsyncMock(return_value=album),
+            "delete_messages": AsyncMock(),
+        },
+    )()
+    for msg in copies:
+        msg._client = client
+    uploader._listener.client = client
+    delete = AsyncMock()
+    monkeypatch.setattr(uploader_module, "delete_message", delete)
+    uploader._batcher.enabled = True
+
+    for i in (1, 2):
+        uploader._up_path = f"/tmp/task/{i}.jpg"
+        await uploader._upload_file(
+            f"<code>{i}.jpg</code>", f"{i}.jpg", f"/tmp/task/{i}.jpg"
+        )
+    await uploader._batcher.send_album()
+
+    assert [call.kwargs["chat_id"] for call in send_photo.await_args_list] == [
+        -100555,
+        -100555,
+    ]
+    assert [
+        call.kwargs["from_chat_id"] for call in client.copy_message.await_args_list
+    ] == [-100555, -100555]
+    media = client.send_media_group.await_args.kwargs["media"]
+    assert [item.media for item in media] == [
+        copies[0].photo.file_id,
+        copies[1].photo.file_id,
+    ]
+    assert client.send_media_group.await_args.kwargs["chat_id"] == copies[0].chat.id
+    assert client.delete_messages.await_args.kwargs["message_ids"] == [
+        copies[0].id,
+        copies[1].id,
+    ]
+    assert [call.args[0] for call in delete.await_args_list] == staging
+    assert uploader._sent_msg is album[-1]
