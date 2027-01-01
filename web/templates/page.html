@@ -4,433 +4,480 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark light">
     <title>Torrent Selector</title>
-    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body.dark {
+            --bg: #0f1419;
+            --surface: #161c24;
+            --border: #303c4d;
+            --fg: #e6edf3;
+            --muted: #9fb0c3;
+            --accent: #0b6bcb;
+            --accent-hover: #0956a3;
+            --accent-fg: #ffffff;
+            --link: #6cb0ff;
+            --ring: #4c9aff;
+            --hover: rgba(255, 255, 255, 0.06);
+            --disabled-bg: #6b7a8c;
+            --disabled-fg: #ffffff;
+            --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.45);
+        }
+
+        body.light {
+            --bg: #ffffff;
+            --surface: #f5f7fa;
+            --border: #d7dde5;
+            --fg: #0f1419;
+            --muted: #56657a;
+            --accent: #0b6bcb;
+            --accent-hover: #0956a3;
+            --accent-fg: #ffffff;
+            --link: #0b6bcb;
+            --ring: #0b6bcb;
+            --hover: rgba(0, 0, 0, 0.05);
+            --disabled-bg: #6b7a8c;
+            --disabled-fg: #ffffff;
+            --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.2);
+        }
 
         body {
-            font-family: 'Inter', sans-serif;
-            transition: background-color 0.5s, color 0.5s;
+            margin: 0;
+            min-height: 100vh;
             display: flex;
             flex-direction: column;
-            min-height: 100vh;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            --radius: 8px;
+            transition: background-color 0.15s, color 0.15s;
         }
 
-        .dark {
-            background-color: hsl(224 71% 4%);
-            color: hsl(213 31% 91%);
-        }
-
-        .light {
-            background-color: hsl(0 0% 100%);
-            color: hsl(224 71% 4%);
-        }
-
-        .card {
-            background-color: hsl(224 71% 4%);
-            border-radius: 0.5rem;
-            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-        }
-
-        .dark .card {
-            background-color: hsl(224 71% 8%);
-        }
-
-        .light .card {
-            background-color: hsl(0 0% 100%);
-            color: hsl(224 71% 4%);
-        }
-
-        .btn {
-            padding: 0.5rem 1rem;
-            border-radius: 0.375rem;
-            font-weight: 500;
+        a[href],
+        button,
+        label[for],
+        input[type="checkbox"] {
             cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            transition: all 0.2s;
         }
 
-        .btn:hover {
-            opacity: 0.9;
+        button:disabled {
+            cursor: not-allowed;
         }
 
-        .btn-primary {
-            background-color: hsl(217.2 91.2% 59.8%);
-            color: hsl(0 0% 100%);
+        :focus-visible {
+            outline: 2px solid var(--ring);
+            outline-offset: 2px;
         }
 
-        .btn-secondary {
-            background-color: hsl(215 20.2% 65.1%);
-            color: hsl(0 0% 100%);
+        a[href] {
+            color: var(--link);
         }
 
-        .switch {
-            position: relative;
-            display: inline-block;
-            width: 60px;
-            height: 34px;
-        }
-
-        .switch input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: hsl(215 20.2% 65.1%);
-            transition: .4s;
-            border-radius: 34px;
-        }
-
-        .slider:before {
-            position: absolute;
-            content: "";
-            height: 26px;
-            width: 26px;
-            left: 4px;
-            bottom: 4px;
-            background-color: white;
-            transition: .4s;
-            border-radius: 50%;
-        }
-
-        input:checked+.slider {
-            background-color: hsl(217.2 91.2% 59.8%);
-        }
-
-        input:checked+.slider:before {
-            transform: translateX(26px);
-        }
-
-        .file-tree-item {
-            display: flex;
-            align-items: center;
-            padding: 8px 0;
-            border-bottom: 1px solid hsla(0, 0%, 100%, 0.1);
-            transition: background-color 0.3s ease;
-        }
-
-        .file-tree-item:hover {
-            background-color: hsla(0, 0%, 100%, 0.1);
-        }
-
-        .dark .file-tree-item:hover {
-            background-color: hsla(0, 0%, 0%, 0.1);
-        }
-
-        .icon {
-            margin-right: 8px;
-            font-size: 1.2em;
-        }
-
-        .folder {
-            cursor: pointer;
-            font-weight: 600;
-        }
-
-        .modal {
-            display: none;
-            position: fixed;
-            z-index: 1000;
-            left: 0;
-            top: 0;
-            width: 100%;
-            height: 100%;
-            background-color: rgba(0, 0, 0, 0.5);
-        }
-
-        .modal-content {
-            background-color: hsl(0 0% 100%);
-            color: hsl(224 71% 4%);
-            margin: 15% auto;
-            padding: 20px;
-            border-radius: 5px;
-            width: 90%;
-            max-width: 500px;
-        }
-
-        .dark .modal-content {
-            background-color: hsl(224 71% 4%);
-            color: hsl(213 31% 91%);
-        }
-
-        @keyframes day-night {
-            0% {
-                transform: rotate(0deg);
-            }
-
-            100% {
-                transform: rotate(360deg);
-            }
-        }
-
-        .day-night-animation {
-            animation: day-night 1s linear;
-        }
-
-        .edit-name-input {
-            background-color: transparent;
-            border: none;
-            border-bottom: 1px solid hsl(217.2 91.2% 59.8%);
-            color: inherit;
-            font-size: inherit;
-            padding: 2px 4px;
-            margin-right: 8px;
-            width: 100%;
-        }
-
-        .edit-name-input:focus {
-            outline: none;
-            border-bottom: 2px solid hsl(217.2 91.2% 59.8%);
-        }
-
-        .pin-entry {
-            animation: fadeIn 0.5s;
-        }
-
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-            }
-
-            to {
-                opacity: 1;
-            }
-        }
-
-        .pin-entry.fadeOut {
-            animation: fadeOut 0.5s;
-        }
-
-        @keyframes fadeOut {
-            from {
-                opacity: 1;
-            }
-
-            to {
-                opacity: 0;
-            }
-        }
-
-        .size-info {
-            font-size: 0.8em;
-            color: hsl(215 20.2% 65.1%);
-        }
-
-        .dark .size-info {
-            color: hsl(213 31% 80%);
-        }
-
-        .light input[type="text"],
-        .light input[type="password"] {
-            background-color: hsl(0 0% 95%);
-            color: hsl(224 71% 4%);
+        .wrap {
+            max-width: 56rem;
+            margin: 0 auto;
+            padding: 0 1rem;
         }
 
         header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            padding: 2rem 0;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
         }
 
-        footer {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            padding: 2rem 0;
-            box-shadow: 0 -4px 6px rgba(0, 0, 0, 0.1);
-            margin-top: auto;
+        .header-inner {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            padding-top: 1rem;
+            padding-bottom: 1rem;
         }
 
-        .social-button {
+        h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin: 0;
+        }
+
+        h2 {
+            font-size: 1rem;
+            font-weight: 600;
+            margin: 0 0 0.75rem;
+        }
+
+        .theme {
             display: inline-flex;
             align-items: center;
-            justify-content: center;
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            background-color: rgba(255, 255, 255, 0.2);
-            color: white;
-            font-size: 1.2rem;
-            transition: all 0.3s ease;
+            gap: 0.5rem;
+            min-height: 44px;
         }
 
-        .social-button:hover {
-            background-color: rgba(255, 255, 255, 0.3);
-            transform: scale(1.1);
+        .theme input {
+            width: 20px;
+            height: 20px;
+            accent-color: var(--accent);
+            margin: 0;
         }
 
-        .edit-buttons {
-            display: flex;
-            gap: 4px;
+        main.wrap {
+            flex: 1;
+            padding-top: 1.5rem;
+            padding-bottom: 1.5rem;
         }
 
-        .edit-buttons button {
-            padding: 2px 4px;
-            font-size: 0.8em;
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
         }
 
-        @media (max-width: 640px) {
-            .footer-content {
-                flex-direction: column-reverse;
-                align-items: center;
-            }
-
-            .footer-buttons {
-                margin-bottom: 1rem;
-            }
-
-            .file-tree-item .file-name,
-            .file-tree-item .folder-name {
-                font-size: 0.9em;
-            }
+        .card[hidden] {
+            display: none;
         }
 
         #pinEntry {
-            max-width: 300px;
+            max-width: 22rem;
             margin: 0 auto;
         }
 
-        #pinEntry input[type="password"] {
+        .text-input {
+            display: block;
             width: 100%;
+            min-height: 44px;
+            box-sizing: border-box;
+            padding: 0 0.75rem;
+            margin-bottom: 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--bg);
+            color: var(--fg);
+            font: inherit;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            padding: 0 1rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: transparent;
+            color: var(--fg);
+            font: inherit;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.15s;
+        }
+
+        .btn:hover {
+            background: var(--hover);
+        }
+
+        .btn:active {
+            background: var(--border);
+        }
+
+        .btn:disabled {
+            background: var(--disabled-bg);
+            border-color: var(--disabled-bg);
+            color: var(--disabled-fg);
+            cursor: not-allowed;
+        }
+
+        .btn.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--accent-fg);
+        }
+
+        .btn.primary:hover,
+        .btn.primary:active {
+            background: var(--accent-hover);
+            border-color: var(--accent-hover);
+        }
+
+        .btn.primary:disabled {
+            background: var(--disabled-bg);
+            border-color: var(--disabled-bg);
+        }
+
+        .status {
+            min-height: 1.5rem;
+            margin: 0.75rem 0 0;
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 1rem;
             margin-bottom: 1rem;
         }
 
-        #pinEntry button {
+        .action {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .hint {
+            font-size: 0.8rem;
+            color: var(--muted);
+        }
+
+        .stats {
+            margin-bottom: 1rem;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stats p {
+            margin: 0.15rem 0;
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            min-height: 44px;
+            padding: 0.25rem 0;
+            border-bottom: 1px solid var(--border);
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: left;
             width: 100%;
         }
 
-        .file-info {
+        .row:hover {
+            background: var(--hover);
+        }
+
+        .row-back {
+            border: 0;
+            padding: 0 0.5rem;
+            cursor: pointer;
+            color: var(--link);
+        }
+
+        .check-hit {
             display: flex;
+            flex: none;
+            align-items: center;
+            justify-content: center;
+            width: 44px;
+            height: 44px;
+            cursor: pointer;
+        }
+
+        .check-hit input {
+            width: 20px;
+            height: 20px;
+            accent-color: var(--accent);
+            margin: 0;
+        }
+
+        .row-body {
+            display: flex;
+            flex: 1;
             flex-direction: column;
-            flex-grow: 1;
+            gap: 0.15rem;
             min-width: 0;
         }
 
-        .file-info-row {
+        .file-name {
+            overflow-wrap: anywhere;
+        }
+
+        .link-btn {
+            background: none;
+            border: 0;
+            padding: 0;
+            color: var(--link);
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            overflow-wrap: anywhere;
+        }
+
+        .link-btn:hover {
+            text-decoration: underline;
+        }
+
+        .meta {
             display: flex;
-            justify-content: space-between;
+            flex-wrap: wrap;
             align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8rem;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
         }
 
         .edit-btn {
             background: none;
-            border: none;
-            cursor: pointer;
-            font-size: 0.9em;
-            color: inherit;
-            padding: 0;
-            margin-left: 8px;
-        }
-
-        .edit-btn:hover {
+            border: 0;
+            padding: 0 0.25rem;
+            min-height: 44px;
+            color: var(--link);
+            font: inherit;
+            font-size: 0.8rem;
             text-decoration: underline;
+            cursor: pointer;
         }
 
-        .checkbox-wrapper {
+        .empty {
+            margin: 1rem 0;
+            color: var(--muted);
+        }
+
+        footer {
+            background: var(--surface);
+            border-top: 1px solid var(--border);
+        }
+
+        .footer-inner {
             display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding-top: 1rem;
+            padding-bottom: 1rem;
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+
+        .footer-inner a {
+            min-height: 44px;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .modal {
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            display: none;
             align-items: center;
             justify-content: center;
-            width: 40px;
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.6);
         }
 
-        .file-name {
-            word-break: break-word;
-            max-width: 100%;
-            overflow-wrap: break-word;
+        .modal.open {
+            display: flex;
+        }
+
+        .modal-content {
+            width: 100%;
+            max-width: 28rem;
+            padding: 1.25rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--surface);
+            color: var(--fg);
+            box-shadow: var(--shadow-modal);
+        }
+
+        .modal-body {
+            color: var(--fg);
+        }
+
+        .modal-body p {
+            margin: 0;
+        }
+
+        .modal-footer {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+
+        .modal-body label {
+            display: block;
+            margin-bottom: 0.25rem;
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                transition: none !important;
+                animation: none !important;
+            }
         }
     </style>
 </head>
 
 <body class="dark">
     <header>
-        <div class="container mx-auto px-4">
-            <div class="flex flex-col sm:flex-row justify-between items-center">
-                <h1 class="text-3xl font-bold text-white mb-4 sm:mb-0">🗂 Torrent
-                    File Selector</h1>
-                <div class="flex items-center space-x-4">
-                    <div class="flex items-center">
-                        <span id="themeIcon" class="mr-2 text-white">🌙</span>
-                        <label class="switch">
-                            <input type="checkbox" id="themeToggle" checked>
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                </div>
-            </div>
+        <div class="wrap header-inner">
+            <h1>Torrent File Selector</h1>
+            <label class="theme" for="themeToggle"><input type="checkbox" id="themeToggle">Dark theme</label>
         </div>
     </header>
 
-    <main class="flex-grow container mx-auto p-4">
-        <div id="pinEntry" class="card p-6 mb-4 pin-entry">
-            <h2 class="text-xl font-bold mb-4">Enter PIN</h2>
-            <input type="text" id="pinInput"
-                title="Enter the code that you have got from Telegram to access the Torrent"
-                class="bg-gray-700 text-white p-2 rounded mb-4 w-full" placeholder="Enter PIN">
-            <button id="submitPin" class="btn btn-primary">Submit</button>
+    <main class="wrap">
+        <div id="pinEntry" class="card">
+            <h2>Enter PIN</h2>
+            <label for="pinInput" class="hint">PIN</label>
+            <input type="text" id="pinInput" class="text-input" inputmode="numeric" autocomplete="off">
+            <button type="button" id="submitPin" class="btn primary">Load files</button>
+            <p id="status" class="status" role="status" aria-live="polite"></p>
         </div>
 
-        <div id="fileManager" class="card p-6 hidden">
-            <div class="flex flex-wrap justify-between items-start mb-4">
-                <div class="flex flex-col items-center mr-2 mb-2">
-                    <button id="selectAllBtn" class="btn btn-primary">Select All</button>
-                    <span class="text-xs mt-1">in this folder</span>
+        <div id="fileManager" class="card" hidden>
+            <div class="actions">
+                <div class="action">
+                    <button type="button" id="selectAllBtn" class="btn">Select All</button>
+                    <span class="hint">in this folder</span>
                 </div>
-                <div class="flex flex-col items-center mr-2 mb-2">
-                    <button id="invertSelectionBtn" class="btn btn-primary">Invert Selection</button>
-                    <span class="text-xs mt-1">in this folder</span>
+                <div class="action">
+                    <button type="button" id="invertSelectionBtn" class="btn">Invert Selection</button>
+                    <span class="hint">in this folder</span>
                 </div>
-                <div class="flex flex-col items-center mr-2 mb-2">
-                    <button id="selectEverythingBtn" class="btn btn-primary">Select Everything</button>
-                    <span class="text-xs mt-1">all files</span>
+                <div class="action">
+                    <button type="button" id="selectEverythingBtn" class="btn">Select Everything</button>
+                    <span class="hint">all files</span>
                 </div>
-                <button id="submitBtn" class="btn btn-primary mb-2">Submit</button>
+                <button type="button" id="submitBtn" class="btn primary">Send selection</button>
             </div>
-            <div class="mb-4">
+            <div class="stats">
                 <p>Selected files: <span id="selectedCount">0</span> / <span id="totalCount">0</span></p>
                 <p>Total size: <span id="selectedSize">0 B</span> / <span id="totalSize">0 B</span></p>
             </div>
-            <div id="fileTree" class="mb-4"></div>
+            <div id="fileTree"></div>
         </div>
     </main>
 
     <footer>
-        <div class="container mx-auto px-4">
-            <div class="footer-content flex flex-col sm:flex-row justify-between items-center">
-                <p class="text-white mb-4 sm:mb-0">&copy; 2024 Torrent File Selector.
-                    All rights reserved.</p>
-                <div class="footer-buttons flex space-x-4">
-                    <a href="https://github.com/anasty17/mirror-leech-telegram-bot" target="_blank"
-                        class="social-button">
-                        <i class="fab fa-github"></i>
-                    </a>
-                    <a href="https://www.instagram.com" target="_blank" class="social-button">
-                        <i class="fab fa-instagram"></i>
-                    </a>
-                </div>
-            </div>
+        <div class="wrap footer-inner">
+            <span>Torrent File Selector</span>
+            <a href="https://github.com/anasty17/mirror-leech-telegram-bot" target="_blank"
+                rel="noopener noreferrer">Source on GitHub</a>
         </div>
     </footer>
 
-    <div id="reusableModal" class="modal">
+    <div id="reusableModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-content">
-            <h2 id="modalTitle" class="text-xl font-bold mb-4"></h2>
-            <div id="modalBody"></div>
-            <div id="modalFooter" class="mt-4"></div>
+            <h2 id="modalTitle"></h2>
+            <div id="modalBody" class="modal-body"></div>
+            <div id="modalFooter" class="modal-footer"></div>
         </div>
     </div>
 
     <script>
         const themeToggle = document.getElementById('themeToggle');
-        const themeIcon = document.getElementById('themeIcon');
         const body = document.body;
         const fileTree = document.getElementById('fileTree');
         const selectedCount = document.getElementById('selectedCount');
@@ -438,46 +485,68 @@
         const selectedSize = document.getElementById('selectedSize');
         const totalSize = document.getElementById('totalSize');
         const selectAllBtn = document.getElementById('selectAllBtn');
+        const invertSelectionBtn = document.getElementById('invertSelectionBtn');
+        const selectEverythingBtn = document.getElementById('selectEverythingBtn');
         const submitBtn = document.getElementById('submitBtn');
         const pinEntry = document.getElementById('pinEntry');
         const pinInput = document.getElementById('pinInput');
         const submitPin = document.getElementById('submitPin');
+        const statusLine = document.getElementById('status');
         const fileManager = document.getElementById('fileManager');
         const reusableModal = document.getElementById('reusableModal');
         const modalTitle = document.getElementById('modalTitle');
         const modalBody = document.getElementById('modalBody');
         const modalFooter = document.getElementById('modalFooter');
+        const MODAL_FOCUSABLE = 'button, input, a[href]';
         pinInput.focus();
         const urlParams = new Proxy(new URLSearchParams(window.location.search), {
             get: (searchParams, prop) => searchParams.get(prop),
         });
         if (urlParams.pin) {
-            pinInput.value = urlParams.pin
+            pinInput.value = urlParams.pin;
             setTimeout(() => submitPin.click(), 0);
         }
         let currentFolder = null;
         let files = [];
         let allowEdit = false;
+        let lastFocused = null;
 
-        function loadThemePreference() {
-            const savedTheme = localStorage.getItem('darkMode');
-            if (savedTheme !== null) {
-                const isDark = savedTheme === 'true';
-                body.classList.toggle('dark', isDark);
-                body.classList.toggle('light', !isDark);
-                themeToggle.checked = isDark;
-                themeIcon.textContent = isDark ? '☀️' : '🌙';
-            }
+        function applyTheme(isDark) {
+            body.classList.toggle('dark', isDark);
+            body.classList.toggle('light', !isDark);
+            themeToggle.checked = isDark;
         }
 
-        function toggleTheme() {
-            body.classList.toggle('dark');
-            body.classList.toggle('light');
-            const isDark = body.classList.contains('dark');
-            themeIcon.textContent = isDark ? '☀️' : '🌙';
-            themeIcon.classList.add('day-night-animation');
-            setTimeout(() => themeIcon.classList.remove('day-night-animation'), 1000);
-            localStorage.setItem('darkMode', isDark);
+        function loadThemePreference() {
+            const saved = localStorage.getItem('darkMode');
+            applyTheme(saved === null ? true : saved === 'true');
+        }
+
+        function openModal() {
+            lastFocused = document.activeElement;
+            reusableModal.classList.add('open');
+            const first = reusableModal.querySelector(MODAL_FOCUSABLE);
+            if (first) first.focus();
+        }
+
+        function closeModal() {
+            reusableModal.classList.remove('open');
+            if (lastFocused && document.body.contains(lastFocused)) lastFocused.focus();
+        }
+
+        function showMessage(title, text, actions) {
+            modalTitle.textContent = title;
+            modalBody.textContent = text;
+            modalFooter.replaceChildren();
+            actions.forEach(({ label, onClick }) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn';
+                button.textContent = label;
+                button.addEventListener('click', onClick);
+                modalFooter.appendChild(button);
+            });
+            openModal();
         }
 
         function formatSize(size) {
@@ -505,93 +574,86 @@
         }
 
         function renderFileTree(nodes) {
-            fileTree.innerHTML = '';
+            fileTree.replaceChildren();
             if (currentFolder) {
-                const backButton = document.createElement('div');
-                backButton.className = 'file-tree-item folder';
-                backButton.innerHTML = '<span class="icon">📁</span>...';
+                const backButton = document.createElement('button');
+                backButton.type = 'button';
+                backButton.className = 'row row-back';
+                backButton.textContent = 'Back';
                 backButton.addEventListener('click', goBack);
                 fileTree.appendChild(backButton);
             }
+            if (nodes.length === 0) {
+                const empty = document.createElement('p');
+                empty.className = 'empty';
+                empty.textContent = currentFolder
+                    ? 'This folder is empty.'
+                    : 'No files in this torrent.';
+                fileTree.appendChild(empty);
+            }
             nodes.forEach(node => {
-                const div = document.createElement('div');
-                div.className = 'file-tree-item';
-                const checkboxWrapper = document.createElement('div');
-                checkboxWrapper.className = 'checkbox-wrapper';
+                const row = document.createElement('div');
+                row.className = 'row';
 
+                const checkHit = document.createElement('label');
+                checkHit.className = 'check-hit';
                 const checkbox = document.createElement('input');
                 checkbox.type = 'checkbox';
-                checkbox.id = node.id;
+                checkbox.className = 'row-check';
+                checkbox.setAttribute('aria-label', `Select ${node.name}`);
                 checkbox.checked = node.selected;
-                checkbox.addEventListener('change', () => toggleFile(node));
-
-                checkboxWrapper.appendChild(checkbox);
-
-                const icon = document.createElement('span');
-                icon.className = 'icon';
-                icon.textContent = node.type === 'folder' ? '📁' : '📄';
-
-                const fileInfo = document.createElement('div');
-                fileInfo.className = 'file-info';
-
-                const nameElement = document.createElement('div');
-                nameElement.className = 'file-name cursor-pointer';
-                nameElement.textContent = node.name;
-
-                const sizeInfo = document.createElement('div');
-                sizeInfo.className = 'size-info';
-                const size = node.type === 'folder' ? calculateFolderSize(node) : node.size;
+                checkbox.addEventListener('change', () => toggleNode(node));
                 if (node.type === 'folder') {
-                    sizeInfo.textContent = `${formatSize(size)}`;
-                } else {
-                    sizeInfo.textContent = `${formatSize(size)}`;
-                    if (allowEdit) {
-                        const editBtn = document.createElement('span');
-                        editBtn.textContent = ' | Edit ✏️';
-                        editBtn.className = 'edit-btn';
-                        sizeInfo.appendChild(editBtn);
-                    }
-                    if (node.progress !== undefined) {
-                        const progressText = document.createElement('span');
-                        progressText.textContent = ` | Progress: ${node.progress}%`;
-                        sizeInfo.appendChild(progressText);
-                    }
-                }
-                div.addEventListener('click', (event) => {
-                    if (event.target.className === 'file-name cursor-pointer') {
-                        toggleFile(node)
-                    } else if (event.target.className === 'edit-btn') {
-                        openEditFileNameModal(node)
-                    }
-                })
-
-                fileInfo.appendChild(nameElement);
-                fileInfo.appendChild(sizeInfo);
-
-                div.appendChild(checkboxWrapper);
-                div.appendChild(icon);
-                div.appendChild(fileInfo);
-
-                if (node.type === 'folder') {
-                    nameElement.classList.add('folder', 'folder-name');
-                    nameElement.addEventListener('click', (e) => {
-                        e.preventDefault();
-                        openFolder(node);
-                    });
                     if (areAllChildrenSelected(node)) {
                         checkbox.checked = true;
                     } else if (areSomeChildrenSelected(node)) {
                         checkbox.indeterminate = true;
                     }
-                    if (allowEdit) {
-                        const editBtn = document.createElement('span');
-                        editBtn.textContent = ' | Edit ✏️';
-                        editBtn.className = 'edit-btn';
-                        sizeInfo.appendChild(editBtn);
-                    }
+                }
+                checkHit.appendChild(checkbox);
+
+                const rowBody = document.createElement('div');
+                rowBody.className = 'row-body';
+
+                if (node.type === 'folder') {
+                    const nameButton = document.createElement('button');
+                    nameButton.type = 'button';
+                    nameButton.className = 'link-btn';
+                    nameButton.textContent = node.name;
+                    nameButton.addEventListener('click', () => openFolder(node));
+                    rowBody.appendChild(nameButton);
+                } else {
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'file-name';
+                    nameSpan.textContent = node.name;
+                    rowBody.appendChild(nameSpan);
                 }
 
-                fileTree.appendChild(div);
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+                const metaText = document.createElement('span');
+                metaText.textContent = node.type === 'folder'
+                    ? `Folder, ${formatSize(calculateFolderSize(node))}`
+                    : formatSize(node.size);
+                meta.appendChild(metaText);
+                if (node.type === 'file' && node.progress !== undefined) {
+                    const progress = document.createElement('span');
+                    progress.textContent = `Progress: ${node.progress}%`;
+                    meta.appendChild(progress);
+                }
+                if (allowEdit) {
+                    const editBtn = document.createElement('button');
+                    editBtn.type = 'button';
+                    editBtn.className = 'edit-btn';
+                    editBtn.textContent = 'Edit';
+                    editBtn.addEventListener('click', () => openEditFileNameModal(node));
+                    meta.appendChild(editBtn);
+                }
+                rowBody.appendChild(meta);
+
+                row.appendChild(checkHit);
+                row.appendChild(rowBody);
+                fileTree.appendChild(row);
             });
             updateSelectAllButtonText();
             updateSelectEverythingButtonText();
@@ -605,10 +667,9 @@
             return folder.children.some(child => child.type === 'folder' ? areSomeChildrenSelected(child) : child.selected);
         }
 
-        function toggleFile(node) {
+        function toggleNode(node) {
             if (node.type === 'folder') {
-                const isSelected = !areAllChildrenSelected(node);
-                toggleFolder(node, isSelected);
+                toggleFolder(node, !areAllChildrenSelected(node));
             } else {
                 node.selected = !node.selected;
             }
@@ -777,179 +838,186 @@
         }
 
         function openEditFileNameModal(node) {
-            modalTitle.textContent = `Edit ${node.type === 'folder' ? 'Folder' : 'File'} Name`;
-            modalBody.innerHTML = `
-                <input type="text" id="editNameInput" class="edit-name-input" value="${node.name}">
-            `;
-            modalFooter.innerHTML = `
-                <button id="saveNameBtn" class="btn btn-primary">Save</button>
-                <button class="btn btn-secondary" onClick="closeModal()">Cancel</button>
-            `;
+            modalTitle.textContent = node.type === 'folder' ? 'Rename folder' : 'Rename file';
+            const nameLabel = document.createElement('label');
+            nameLabel.htmlFor = 'editNameInput';
+            nameLabel.textContent = 'New name';
+            const editNameInput = document.createElement('input');
+            editNameInput.type = 'text';
+            editNameInput.id = 'editNameInput';
+            editNameInput.className = 'text-input';
+            editNameInput.value = node.name;
+            modalBody.replaceChildren(nameLabel, editNameInput);
 
-            const saveNameBtn = document.getElementById('saveNameBtn');
-            const editNameInput = document.getElementById('editNameInput');
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'btn primary';
+            saveBtn.textContent = 'Save';
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'btn';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', closeModal);
+            modalFooter.replaceChildren(saveBtn, cancelBtn);
 
-            saveNameBtn.addEventListener('click', () => {
-                closeModal();
+            saveBtn.addEventListener('click', async () => {
                 const newName = editNameInput.value.trim();
-                if (newName && newName !== node.name) {
-                    const fullPath = getFullPath(node);
-                    const requestUrl = `/app/files/torrent?gid=${urlParams.gid}&pin=${pinInput.value}&mode=rename`;
-                    const body = {
-                        old_path: fullPath ? `${fullPath}/${node.name}` : node.name,
-                        new_path: fullPath ? `${fullPath}/${newName}` : newName,
-                        type: node.type,
-                    };
-                    fetch(requestUrl, {
-                        'method': 'POST',
-                        'body': JSON.stringify(body),
-                    }).then(response => {
-                        if (response.ok) {
-                            modalTitle.textContent = 'Success!';
-                            modalBody.innerHTML = '<p>Your Rename has been submitted successfully.</p>';
-                            node.name = newName;
-                            renderFileTree(currentFolder ? currentFolder.children : files);
-                        } else {
-                            modalTitle.textContent = 'Error';
-                            modalBody.innerHTML = '<p>There was an error submitting your Rename. Try Again!.</p>';
-                        }
-                        modalFooter.innerHTML = '<button class="btn btn-primary" onclick="closeModal()">Okay</button>';
-                        openModal();
+                if (!newName || newName === node.name) {
+                    closeModal();
+                    return;
+                }
+                const fullPath = getFullPath(node);
+                const payload = {
+                    old_path: fullPath ? `${fullPath}/${node.name}` : node.name,
+                    new_path: fullPath ? `${fullPath}/${newName}` : newName,
+                    type: node.type,
+                };
+                const query = `gid=${encodeURIComponent(urlParams.gid)}&pin=${encodeURIComponent(pinInput.value)}&mode=rename`;
+                try {
+                    const response = await fetch(`/app/files/torrent?${query}`, {
+                        method: 'POST',
+                        body: JSON.stringify(payload),
                     });
+                    if (response.ok) {
+                        node.name = newName;
+                        renderFileTree(currentFolder ? currentFolder.children : files);
+                        showMessage('Rename submitted', 'The new name was sent to the bot.', [{ label: 'Close', onClick: closeModal }]);
+                    } else {
+                        showMessage('Rename failed', `Server returned ${response.status}. Try again.`, [{ label: 'Close', onClick: closeModal }]);
+                    }
+                } catch (error) {
+                    showMessage('Connection failed', 'Could not reach the server. Try again.', [{ label: 'Close', onClick: closeModal }]);
                 }
             });
 
-            editNameInput.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter') {
-                    saveNameBtn.click();
+            editNameInput.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    saveBtn.click();
                 }
             });
 
             openModal();
-            editNameInput.setSelectionRange(editNameInput.value.length, editNameInput.value.length)
             editNameInput.focus();
+            editNameInput.setSelectionRange(editNameInput.value.length, editNameInput.value.length);
         }
 
-        function openModal() {
-            reusableModal.style.display = 'block';
-        }
-
-        function closeModal() {
-            reusableModal.style.display = 'none';
-        }
-
-        function submitData() {
-            if (parseInt(selectedCount.innerText) === 0) {
-                modalTitle.textContent = 'Error';
-                modalBody.innerHTML = '<p>No files selected.</p>';
-                modalFooter.innerHTML = '<button class="btn btn-primary" onclick="closeModal()">Okay</button>';
-                openModal();
+        async function submitData() {
+            if (selectedCount.textContent === '0') {
+                showMessage('No files selected', 'Select at least one file before sending.', [{ label: 'Close', onClick: closeModal }]);
                 return;
             }
-            modalTitle.textContent = 'Processing...';
-            modalBody.innerHTML = `<p>Submitting, ${selectedCount.innerText} file(s)... </p>`;
-            modalFooter.innerHTML = '';
-            openModal();
-            const requestUrl = `/app/files/torrent?gid=${urlParams.gid}&pin=${pinInput.value}&mode=selection`;
-            fetch(requestUrl, { 'method': 'POST', 'body': JSON.stringify(files) }).then(response => {
-                if (reusableModal.style.display === 'block') {
-                    closeModal();
-                }
+            submitBtn.disabled = true;
+            showMessage('Sending', `Submitting ${selectedCount.textContent} file(s).`, []);
+            const query = `gid=${encodeURIComponent(urlParams.gid)}&pin=${encodeURIComponent(pinInput.value)}&mode=selection`;
+            try {
+                const response = await fetch(`/app/files/torrent?${query}`, {
+                    method: 'POST',
+                    body: JSON.stringify(files),
+                });
                 if (response.ok) {
-                    modalTitle.textContent = 'Success!';
-                    modalBody.innerHTML = '<p>Your selection has been submitted successfully.</p>';
+                    showMessage('Sent', 'Your selection was submitted.', [{ label: 'Close', onClick: closeModal }]);
                 } else {
-                    modalTitle.textContent = 'Error';
-                    modalBody.innerHTML = '<p>An error occurred while submitting your selection. Try Again!</p>';
+                    showMessage('Submit failed', `Server returned ${response.status}. Try again.`, [{ label: 'Close', onClick: closeModal }]);
                 }
-                modalFooter.innerHTML = '<button class="btn btn-primary" onclick="closeModal()">Okay</button>';
-                openModal();
-            });
+            } catch (error) {
+                showMessage('Connection failed', 'Could not reach the server. Try again.', [{ label: 'Close', onClick: closeModal }]);
+            } finally {
+                submitBtn.disabled = false;
+            }
         }
 
-
-        pinInput.addEventListener('keypress', ('keypress', (e) => {
-            if (e.key === 'Enter') {
+        pinInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !submitPin.disabled) {
                 submitPin.click();
             }
-        }));
-        submitPin.addEventListener('click', () => {
+        });
+
+        submitPin.addEventListener('click', async () => {
             pinInput.blur();
             if (pinInput.value === '') {
-                modalTitle.textContent = 'Missing Pin';
-                modalBody.innerHTML = `<p>The pin is missing.</p>`;
-                modalFooter.innerHTML = '<button class="btn btn-primary" onClick="closeModal()">Try Again</button>';
-                openModal();
-                return false;
+                showMessage('Missing PIN', 'Enter the PIN from the Telegram message.', [{ label: 'Close', onClick: closeModal }]);
+                return;
             }
             if (urlParams.gid == null || urlParams.gid === '') {
-                modalTitle.textContent = 'Missing parameter';
-                modalBody.innerHTML = `<p>The parameter gid is missing.</p>`;
-                modalFooter.innerHTML = '<button class="btn btn-primary" onClick="closeModal()">Try Again</button>';
-                openModal();
-                return false;
+                showMessage('Missing parameter', 'The link has no gid parameter.', [{ label: 'Close', onClick: closeModal }]);
+                return;
             }
-            const requestUrl = `/app/files/torrent?gid=${urlParams.gid}&pin=${pinInput.value}&mode=get`;
-            fetch(requestUrl).then(function (response) {
-                if (response.ok) {
-                    return response.json().then(data => {
-                        if (data.error) {
-                            modalTitle.textContent = data.error;
-                            modalBody.innerHTML = `<p>${data.message}. Try Again!</p>`;
-                            modalFooter.innerHTML = '<button class="btn btn-primary" onclick="closeModal()">Retry</button>';
-                            openModal();
-                        } else {
-                            files = data.files;
-                            allowEdit = data.engine === "qbittorrent";
-                            pinEntry.classList.add('fadeOut');
-                            setTimeout(() => {
-                                pinEntry.style.display = 'none';
-                                fileManager.classList.remove('hidden');
-                                renderFileTree(files);
-                                updateStats();
-                                updateSelectAllButtonText();
-                                updateSelectEverythingButtonText();
-                            }, 500)
-                        }
-                    });
-                } else {
-                    modalTitle.textContent = 'Something Went Wrong!';
-                    modalBody.innerHTML = '<p>Check console. Status Code: ' + response.status + '</p>';
-                    modalFooter.innerHTML = '<button class="btn btn-primary" onclick="closeModal()">Retry</button>';
-                    openModal();
+            submitPin.disabled = true;
+            statusLine.textContent = 'Loading files.';
+            const query = `gid=${encodeURIComponent(urlParams.gid)}&pin=${encodeURIComponent(pinInput.value)}&mode=get`;
+            try {
+                const response = await fetch(`/app/files/torrent?${query}`);
+                if (!response.ok) {
+                    showMessage('Load failed', `Server returned ${response.status}. Try again.`, [{ label: 'Close', onClick: closeModal }]);
+                    return;
                 }
-            }).catch(error => {
-                modalTitle.textContent = 'Server Error';
-                modalBody.innerHTML = '<p>There was an error connecting to the server. Try Again!</p><br>' + error.message;
-                modalFooter.innerHTML = '<button class="btn btn-primary" onclick="closeModal()">Retry</button>';
-                openModal();
-            });
+                const data = await response.json();
+                if (data.error) {
+                    showMessage(data.error, data.message ?? 'The server rejected the request.', [{ label: 'Close', onClick: closeModal }]);
+                    return;
+                }
+                files = data.files;
+                allowEdit = data.engine === 'qbittorrent';
+                pinEntry.hidden = true;
+                fileManager.hidden = false;
+                renderFileTree(files);
+                updateStats();
+            } catch (error) {
+                showMessage('Connection failed', 'Could not reach the server. Try again.', [{ label: 'Close', onClick: closeModal }]);
+            } finally {
+                submitPin.disabled = false;
+                statusLine.textContent = '';
+            }
         });
-        themeToggle.addEventListener('change', toggleTheme);
-        const invertSelectionBtn = document.getElementById('invertSelectionBtn');
-        const selectEverythingBtn = document.getElementById('selectEverythingBtn');
+
+        themeToggle.addEventListener('change', () => {
+            const isDark = themeToggle.checked;
+            applyTheme(isDark);
+            localStorage.setItem('darkMode', isDark);
+        });
 
         invertSelectionBtn.addEventListener('click', invertSelection);
         selectEverythingBtn.addEventListener('click', selectEverything);
-
         selectAllBtn.addEventListener('click', selectAll);
-        selectEverythingBtn.addEventListener('click', selectEverything);
         submitBtn.addEventListener('click', submitData);
 
         reusableModal.addEventListener('click', (event) => {
             if (event.target === reusableModal) {
-                event.stopPropagation();
+                closeModal();
+            }
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && reusableModal.classList.contains('open')) {
+                closeModal();
+            }
+        });
+
+        reusableModal.addEventListener('keydown', (event) => {
+            if (event.key !== 'Tab') return;
+            const focusable = Array.from(reusableModal.querySelectorAll(MODAL_FOCUSABLE))
+                .filter(element => !element.disabled);
+            if (focusable.length === 0) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
             }
         });
 
         function updateSelectAllButtonText() {
             const nodes = currentFolder ? currentFolder.children : files;
-            const allSelected = nodes.every(node => node.type === 'folder' ? areAllChildrenSelected(node) : node.selected);
+            const allSelected = nodes.length > 0 && nodes.every(node => node.type === 'folder' ? areAllChildrenSelected(node) : node.selected);
             selectAllBtn.textContent = allSelected ? 'Deselect All' : 'Select All';
         }
 
         function updateSelectEverythingButtonText() {
-            const allSelected = selectedCount === totalCount;
+            const allSelected = files.length > 0 && files.every(
+                node => node.type === 'folder' ? areAllChildrenSelected(node) : node.selected);
             selectEverythingBtn.textContent = allSelected ? 'Deselect Everything' : 'Select Everything';
         }
 
