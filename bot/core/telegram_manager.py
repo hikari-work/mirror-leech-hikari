@@ -34,6 +34,7 @@ def user_session() -> Client:
 class TgClient:
     _lock = Lock()
     bot: Client = None  # pyrefly: ignore[bad-assignment]
+    helper: Client | None = None
     user: Client | None = None
     NAME = ""
     ID: str = ""
@@ -60,6 +61,35 @@ class TgClient:
         )
         await cls.bot.start()
         cls.NAME = own_account(cls.bot).username or ""
+        cls.helper = None
+        if not (Config.HELPER_BOT_TOKEN and Config.HELPER_STAGING_CHAT):
+            return
+        helper_id = Config.HELPER_BOT_TOKEN.split(":", 1)[0]
+        if helper_id == cls.ID:
+            LOGGER.error(
+                "HELPER_BOT_TOKEN must belong to a different bot than BOT_TOKEN"
+            )
+            return
+        try:
+            cls.helper = Client(
+                helper_id,
+                Config.TELEGRAM_API,
+                Config.TELEGRAM_HASH,
+                proxy=Config.TG_PROXY or None,
+                bot_token=Config.HELPER_BOT_TOKEN,
+                workdir="/app",
+                parse_mode=enums.ParseMode.HTML,
+                max_concurrent_transmissions=10,
+                max_message_cache_size=15000,
+                max_topic_cache_size=15000,
+                sleep_threshold=60,
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+                no_updates=True,
+            )
+            await cls.helper.start()
+        except Exception as e:
+            LOGGER.error(f"Failed to start helper client from HELPER_BOT_TOKEN. {e}")
+            cls.helper = None
 
     @classmethod
     async def start_user(cls):
@@ -100,6 +130,9 @@ class TgClient:
             if cls.user:
                 await fast_upload.discard(cls.user)
                 await cls.user.stop()
+            if cls.helper:
+                await fast_upload.discard(cls.helper)
+                await cls.helper.stop()
             LOGGER.info("Client(s) stopped")
 
     @classmethod
@@ -110,6 +143,9 @@ class TgClient:
             if cls.user:
                 await fast_upload.discard(cls.user)
                 await cls.user.restart()
+            if cls.helper:
+                await fast_upload.discard(cls.helper)
+                await cls.helper.restart()
             LOGGER.info("Client(s) restarted")
 
 

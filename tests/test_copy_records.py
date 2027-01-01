@@ -72,7 +72,7 @@ def uploader_module(monkeypatch):
     def _passthrough(*_args, **_kwargs):
         return lambda func: func
 
-    tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock())
+    tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock(), helper=None)
 
     aiofiles_os = _stub(
         "aiofiles.os",
@@ -117,7 +117,9 @@ def uploader_module(monkeypatch):
         "bot.core": _pkg("bot.core"),
         "bot.core.config_manager": _stub(
             "bot.core.config_manager",
-            Config=SimpleNamespace(DATABASE_URL=""),
+            Config=SimpleNamespace(
+                DATABASE_URL="", HELPER_BOT_TOKEN="", HELPER_STAGING_CHAT=""
+            ),
         ),
         "bot.core.telegram_manager": _stub(
             "bot.core.telegram_manager",

@@ -14,6 +14,8 @@ class Config:
     BASE_URL = ""
     BASE_URL_PORT = 80
     BOT_TOKEN = ""
+    HELPER_BOT_TOKEN = ""
+    HELPER_STAGING_CHAT = ""
     CMD_SUFFIX = ""
     CLONE_DUMP_CHATS = ""
     DATABASE_URL = ""

@@ -47,7 +47,7 @@ def uploader_module(monkeypatch):
     def _passthrough(*_args, **_kwargs):
         return lambda func: func
 
-    tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock())
+    tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock(), helper=None)
 
     aiofiles_os = _stub(
         "aiofiles.os",
@@ -97,6 +97,8 @@ def uploader_module(monkeypatch):
                 MEDIA_GROUP=False,
                 LEECH_FILENAME_PREFIX="",
                 FILES_LINKS=False,
+                HELPER_BOT_TOKEN="",
+                HELPER_STAGING_CHAT="",
             ),
         ),
         "bot.core.telegram_manager": _stub(

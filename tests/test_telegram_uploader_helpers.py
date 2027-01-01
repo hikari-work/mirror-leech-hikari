@@ -52,7 +52,7 @@ def uploader_module(monkeypatch):
     def _passthrough(*_args, **_kwargs):
         return lambda func: func
 
-    tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock())
+    tg_client = SimpleNamespace(user=AsyncMock(), bot=AsyncMock(), helper=None)
 
     aiofiles_os = _stub(
         "aiofiles.os",
@@ -102,6 +102,8 @@ def uploader_module(monkeypatch):
                 MEDIA_GROUP=False,
                 LEECH_FILENAME_PREFIX="",
                 FILES_LINKS=False,
+                HELPER_BOT_TOKEN="",
+                HELPER_STAGING_CHAT="",
             ),
         ),
         "bot.core.telegram_manager": _stub(
@@ -114,6 +116,14 @@ def uploader_module(monkeypatch):
         "bot.helper.storage": _pkg(
             "bot.helper.storage",
             str(root / "bot" / "helper" / "storage"),
+        ),
+        "bot.helper.storage.db_handler": _stub(
+            "bot.helper.storage.db_handler",
+            database=SimpleNamespace(
+                add_uploaded_file=AsyncMock(),
+                get_uploaded_files=AsyncMock(return_value=[]),
+                rewrite_uploaded_album=AsyncMock(),
+            ),
         ),
         "bot.helper.util.bot_utils": _stub(
             "bot.helper.util.bot_utils", sync_to_async=AsyncMock()
@@ -686,3 +696,124 @@ async def test_send_as_photo_still_removes_the_copy_when_telegram_refuses(
         await uploader._send_as_photo("cap", uploader_module._Attempt(None))
 
     uploader_module.remove.assert_awaited_once_with(temp)
+
+
+def _enable_helper(uploader_module, monkeypatch, staging="-100555"):
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    config = sys.modules["bot.core.config_manager"].Config
+    monkeypatch.setattr(config, "HELPER_STAGING_CHAT", staging)
+    monkeypatch.setattr(config, "HELPER_BOT_TOKEN", "1:token")
+    helper = SimpleNamespace()
+    monkeypatch.setattr(tg_client, "helper", helper)
+    return helper
+
+
+@pytest.mark.asyncio
+async def test_helper_upload_goes_to_staging_and_main_bot_copies_to_destination(
+    uploader_module, monkeypatch
+):
+    uploader = _make_uploader(uploader_module)
+    _enable_helper(uploader_module, monkeypatch)
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    anchor = uploader._sent_msg
+    anchor.message_thread_id = 5
+    staging = FakeMessage(kind="document")
+    helper_send = AsyncMock(return_value=staging)
+    monkeypatch.setattr(tg_client, "helper", SimpleNamespace(send_document=helper_send))
+    copied = FakeMessage(kind="document")
+    copy_message = AsyncMock(return_value=copied)
+    uploader._listener.client = SimpleNamespace(copy_message=copy_message)
+    delete = AsyncMock()
+    monkeypatch.setattr(uploader_module, "delete_message", delete)
+    uploader._up_path = "/tmp/task/a.bin"
+
+    await uploader._upload_file("<code>a.bin</code>", "a.bin", "/tmp/task/a.bin", True)
+
+    helper_kwargs = helper_send.await_args.kwargs
+    assert helper_kwargs["chat_id"] == -100555
+    assert "reply_parameters" not in helper_kwargs
+    assert "message_thread_id" not in helper_kwargs
+    copy_kwargs = copy_message.await_args.kwargs
+    assert copy_kwargs["chat_id"] == anchor.chat.id
+    assert copy_kwargs["reply_parameters"].message_id == anchor.id
+    assert copy_kwargs["message_thread_id"] == 5
+    assert copy_kwargs["from_chat_id"] == -100555
+    assert copy_kwargs["message_id"] == staging.id
+    assert copy_kwargs["disable_notification"] is True
+    delete.assert_awaited_once_with(staging)
+    assert uploader._sent_msg is copied
+
+
+@pytest.mark.asyncio
+async def test_without_helper_main_bot_sends_to_destination_and_does_not_copy(
+    uploader_module,
+):
+    uploader = _make_uploader(uploader_module)
+    anchor = uploader._sent_msg
+    anchor.message_thread_id = 9
+    send_document = AsyncMock(return_value=FakeMessage(kind="document"))
+    copy_message = AsyncMock()
+    uploader._listener.client = SimpleNamespace(
+        send_document=send_document, copy_message=copy_message
+    )
+    uploader._up_path = "/tmp/task/a.bin"
+
+    await uploader._upload_file("<code>a.bin</code>", "a.bin", "/tmp/task/a.bin", True)
+
+    kwargs = send_document.await_args.kwargs
+    assert kwargs["chat_id"] == anchor.chat.id
+    assert kwargs["reply_parameters"].message_id == anchor.id
+    assert kwargs["message_thread_id"] == 9
+    copy_message.assert_not_awaited()
+
+
+def test_user_session_overrides_helper(uploader_module, monkeypatch):
+    uploader = _make_uploader(uploader_module)
+    _enable_helper(uploader_module, monkeypatch)
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    uploader._user_session = True
+
+    assert uploader._uses_helper is False
+    assert uploader._send_client is tg_client.user
+
+
+def test_helper_album_anchor_is_reused_by_main_bot(uploader_module, monkeypatch):
+    uploader = _make_uploader(uploader_module)
+    helper = _enable_helper(uploader_module, monkeypatch)
+    uploader._user_session = False
+    uploader._listener.hybrid_leech = False
+
+    assert uploader._send_client is helper
+    assert uploader._delivery_client is uploader._listener.client
+    assert uploader.anchor_for_group() is uploader.anchor
+
+
+@pytest.mark.asyncio
+async def test_cancelled_helper_copy_aborts_the_send(uploader_module, monkeypatch):
+    uploader = _make_uploader(uploader_module)
+    _enable_helper(uploader_module, monkeypatch)
+    tg_client = sys.modules["bot.core.telegram_manager"].TgClient
+    staging = FakeMessage(kind="document")
+    monkeypatch.setattr(
+        tg_client,
+        "helper",
+        SimpleNamespace(send_document=AsyncMock(return_value=staging)),
+    )
+    copy_message = AsyncMock()
+    uploader._listener.client = SimpleNamespace(copy_message=copy_message)
+    delete = AsyncMock()
+    monkeypatch.setattr(uploader_module, "delete_message", delete)
+    uploader._pacer = SimpleNamespace(
+        guard=AsyncMock(return_value=None), pace=AsyncMock()
+    )
+    uploader._up_path = "/tmp/task/a.bin"
+    attempt = uploader_module._Attempt(None)
+
+    result = await uploader._send_one(
+        "<code>a.bin</code>", "a.bin", "/tmp/task/a.bin", True, attempt
+    )
+
+    assert result is False
+    assert attempt.aborted is True
+    copy_message.assert_not_awaited()
+    delete.assert_awaited_once_with(staging)

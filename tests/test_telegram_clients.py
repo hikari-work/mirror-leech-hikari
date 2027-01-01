@@ -168,3 +168,144 @@ async def test_get_user_client_uses_user_credentials(
     finally:
         user_clients.pop(user_id, None)
         user_data.pop(user_id, None)
+
+MAIN_TOKEN = "123456789:ABCDefghIJKLmnOPqrSTuvWXyz"
+HELPER_TOKEN = "987654321:ABCDefghIJKLmnOPqrSTuvWXyz"
+STAGING_CHAT = "-1001234567890"
+
+
+def _configure_main_bot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Config, "BOT_TOKEN", MAIN_TOKEN)
+    monkeypatch.setattr(Config, "TELEGRAM_API", 12345)
+    monkeypatch.setattr(Config, "TELEGRAM_HASH", "0123456789abcdef0123456789abcdef")
+    monkeypatch.setattr(Config, "TG_PROXY", {})
+
+
+async def test_helper_bot_starts_when_token_and_staging_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both helper keys present starts a second, update-less client."""
+    _configure_main_bot(monkeypatch)
+    monkeypatch.setattr(Config, "HELPER_BOT_TOKEN", HELPER_TOKEN)
+    monkeypatch.setattr(Config, "HELPER_STAGING_CHAT", STAGING_CHAT)
+    monkeypatch.setattr(TgClient, "helper", None)
+
+    with patch("pyrogram.Client.start", new_callable=AsyncMock) as start:
+        with patch(
+            "bot.core.telegram_manager.own_account",
+            return_value=type("User", (), {"username": "testbot"})(),
+        ):
+            await TgClient.start_bot()
+
+    assert TgClient.helper is not None
+    assert TgClient.helper.name == HELPER_TOKEN.split(":", 1)[0]
+    assert TgClient.helper.bot_token == HELPER_TOKEN
+    assert TgClient.helper.no_updates is True
+    assert start.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("helper_token", "staging_chat"),
+    [
+        ("", STAGING_CHAT),
+        (HELPER_TOKEN, ""),
+    ],
+)
+async def test_helper_bot_not_started_without_both_keys(
+    monkeypatch: pytest.MonkeyPatch,
+    helper_token: str,
+    staging_chat: str,
+) -> None:
+    """A helper missing its token or staging chat is not started."""
+    _configure_main_bot(monkeypatch)
+    monkeypatch.setattr(Config, "HELPER_BOT_TOKEN", helper_token)
+    monkeypatch.setattr(Config, "HELPER_STAGING_CHAT", staging_chat)
+    monkeypatch.setattr(TgClient, "helper", None)
+
+    with patch("pyrogram.Client.start", new_callable=AsyncMock) as start:
+        with patch(
+            "bot.core.telegram_manager.own_account",
+            return_value=type("User", (), {"username": "testbot"})(),
+        ):
+            await TgClient.start_bot()
+
+    assert TgClient.helper is None
+    assert start.await_count == 1
+
+
+async def test_helper_bot_rejects_same_token_as_main(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The helper token must belong to a different bot than BOT_TOKEN."""
+    _configure_main_bot(monkeypatch)
+    monkeypatch.setattr(Config, "HELPER_BOT_TOKEN", MAIN_TOKEN)
+    monkeypatch.setattr(Config, "HELPER_STAGING_CHAT", STAGING_CHAT)
+    monkeypatch.setattr(TgClient, "helper", None)
+
+    with patch("pyrogram.Client.start", new_callable=AsyncMock) as start:
+        with patch(
+            "bot.core.telegram_manager.own_account",
+            return_value=type("User", (), {"username": "testbot"})(),
+        ):
+            await TgClient.start_bot()
+
+    assert TgClient.helper is None
+    assert start.await_count == 1
+
+
+async def test_helper_bot_start_failure_keeps_main_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A helper that fails to start is dropped without stopping the main bot."""
+    _configure_main_bot(monkeypatch)
+    monkeypatch.setattr(Config, "HELPER_BOT_TOKEN", HELPER_TOKEN)
+    monkeypatch.setattr(Config, "HELPER_STAGING_CHAT", STAGING_CHAT)
+    monkeypatch.setattr(TgClient, "helper", None)
+
+    with patch("pyrogram.Client.start", new_callable=AsyncMock) as start:
+        start.side_effect = [None, RuntimeError("helper boom")]
+        with patch(
+            "bot.core.telegram_manager.own_account",
+            return_value=type("User", (), {"username": "testbot"})(),
+        ):
+            await TgClient.start_bot()
+
+    assert TgClient.bot is not None
+    assert TgClient.helper is None
+
+
+async def test_stop_stops_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stopping the clients also stops the helper client."""
+    helper = type("Helper", (), {"stop": AsyncMock(), "restart": AsyncMock()})()
+    bot = type("Bot", (), {"stop": AsyncMock(), "restart": AsyncMock()})()
+    monkeypatch.setattr(TgClient, "bot", bot)
+    monkeypatch.setattr(TgClient, "helper", helper)
+    monkeypatch.setattr(TgClient, "user", None)
+
+    with patch(
+        "bot.core.telegram_manager.fast_upload.discard", new_callable=AsyncMock
+    ) as discard:
+        with patch(
+            "bot.core.telegram_manager.stop_user_clients", new_callable=AsyncMock
+        ):
+            await TgClient.stop()
+
+    helper.stop.assert_awaited_once()
+    discard.assert_any_await(helper)
+
+
+async def test_reload_restarts_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reloading the clients also restarts the helper client."""
+    helper = type("Helper", (), {"stop": AsyncMock(), "restart": AsyncMock()})()
+    bot = type("Bot", (), {"stop": AsyncMock(), "restart": AsyncMock()})()
+    monkeypatch.setattr(TgClient, "bot", bot)
+    monkeypatch.setattr(TgClient, "helper", helper)
+    monkeypatch.setattr(TgClient, "user", None)
+
+    with patch(
+        "bot.core.telegram_manager.fast_upload.discard", new_callable=AsyncMock
+    ) as discard:
+        await TgClient.reload()
+
+    helper.restart.assert_awaited_once()
+    discard.assert_any_await(helper)

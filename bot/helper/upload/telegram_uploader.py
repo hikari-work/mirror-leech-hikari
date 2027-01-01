@@ -25,6 +25,7 @@ from pyrogram.types import InputMediaPhoto, ReplyParameters
 from ... import intervals
 from ...core.config_manager import Config
 from ...core.telegram_manager import TgClient, user_session
+from ..storage.copy_presets import as_chat_id
 from ..storage.copy_records import fan_out, group_unit, record, single_unit, strike
 from ..storage.db_handler import database
 from ..telegram.flood import flood_seconds
@@ -114,11 +115,41 @@ class TelegramUploader:
         """The client that carries this file's bytes.
 
         A plain task stays on one client the whole way; hybrid leech flips per
-        file on size, so this is read at every send rather than cached.
+        file on size, so this is read at every send rather than cached. With a
+        helper bot configured the bytes go through it into the staging chat and
+        the main bot copies the result into the destination.
         """
-        return user_session() if self._user_session else self._listener.client
+        if self._user_session:
+            return user_session()
+        helper = TgClient.helper
+        if self._uses_helper and helper is not None:
+            return helper
+        return self._listener.client
 
-    def _reply_args(self) -> dict[str, Any]:
+    @property
+    def _uses_helper(self) -> bool:
+        return (
+            TgClient.helper is not None
+            and not self._user_session
+            and bool(Config.HELPER_STAGING_CHAT)
+        )
+
+    @property
+    def _staging_chat(self) -> int | str:
+        return as_chat_id(Config.HELPER_STAGING_CHAT)
+
+    @property
+    def _delivery_client(self) -> Client:
+        if self._uses_helper:
+            return self._listener.client
+        return self._send_client
+
+    def _upload_reply_args(self) -> dict[str, Any]:
+        if self._uses_helper:
+            return {"chat_id": self._staging_chat}
+        return self._reply_args()
+
+    def _reply_args(self, anchor: Message | None = None) -> dict[str, Any]:
         """Where the next message goes: same chat and topic, under the anchor.
 
         This is what ``Message.reply_*`` used to fill in from the message it was
@@ -132,7 +163,7 @@ class TelegramUploader:
         would put the checker on pyrogram's side of a disagreement we are not
         part of.
         """
-        anchor = self.anchor
+        anchor = self.anchor if anchor is None else anchor
         return {
             "chat_id": chat_of(anchor).id,
             "reply_parameters": ReplyParameters(message_id=anchor.id),
@@ -289,13 +320,13 @@ class TelegramUploader:
         """The anchor, when the client that will send the album can use it.
 
         A ``file_id`` belongs to the client it was issued to, and an album goes
-        out through ``_group_client`` while the files go out through
-        ``_send_client``. Those are the same client unless a user session is
-        carrying the upload, and when they differ the message has to be read
-        back through the client that will send the album -- which is what None
-        says, and what ``resolve_message`` is for.
+        out through ``_group_client`` while the destination messages are
+        delivered by ``_delivery_client``. Those are the same client unless a
+        user session is carrying the upload, and when they differ the message
+        has to be read back through the client that will send the album -- which
+        is what None says, and what ``resolve_message`` is for.
         """
-        if self._send_client is not self._group_client:
+        if self._delivery_client is not self._group_client:
             return None
         return self.anchor
 
@@ -669,7 +700,7 @@ class TelegramUploader:
             attempt.thumb = None
         await self._batcher.send_album()
         self._sent_msg = await self._send_client.send_document(
-            **self._reply_args(),
+            **self._upload_reply_args(),
             document=self._up_path,
             thumb=attempt.thumb,
             caption=cap_mono,
@@ -700,7 +731,7 @@ class TelegramUploader:
         if attempt.thumb == "none":
             attempt.thumb = None
         self._sent_msg = await self._send_client.send_video(
-            **self._reply_args(),
+            **self._upload_reply_args(),
             video=self._up_path,
             caption=cap_mono,
             duration=duration,
@@ -721,7 +752,7 @@ class TelegramUploader:
             attempt.thumb = None
         await self._batcher.send_album()
         self._sent_msg = await self._send_client.send_audio(
-            **self._reply_args(),
+            **self._upload_reply_args(),
             audio=self._up_path,
             caption=cap_mono,
             duration=duration,
@@ -739,7 +770,7 @@ class TelegramUploader:
         photo, temp = await fit_telegram_photo(self._up_path)
         try:
             self._sent_msg = await self._send_client.send_photo(
-                **self._reply_args(),
+                **self._upload_reply_args(),
                 photo=photo,
                 caption=cap_mono,
                 disable_notification=True,
@@ -771,6 +802,24 @@ class TelegramUploader:
             return "audios"
         return "photos"
 
+    async def _deliver_helper_upload(self, anchor: Message | None) -> bool:
+        """Copy a staging upload into the destination with the main bot."""
+        uploaded = self.anchor
+        try:
+            copied = await self._pacer.guard(
+                self._listener.client.copy_message,
+                **self._reply_args(anchor),
+                from_chat_id=self._staging_chat,
+                message_id=uploaded.id,
+                disable_notification=True,
+            )
+        finally:
+            await delete_message(uploaded)
+        if copied is None:
+            return False
+        self._sent_msg = copied
+        return True
+
     async def _send_one(self, cap_mono, file, o_path, force_document, attempt):
         """Send one file. Returns False if cancellation cut the send short."""
         is_video, is_audio, is_image = await get_document_type(self._up_path)
@@ -779,7 +828,11 @@ class TelegramUploader:
             file, attempt.thumb, is_video, is_audio, is_image
         )
         attempt.key = self._pick_key(force_document, is_video, is_audio, is_image)
+        anchor = self._sent_msg
         if not await self._SENDERS[attempt.key](self, cap_mono, attempt):
+            attempt.aborted = True
+            return False
+        if self._uses_helper and not await self._deliver_helper_upload(anchor):
             attempt.aborted = True
             return False
         attempt.key = self._batcher.classify(o_path) or attempt.key
